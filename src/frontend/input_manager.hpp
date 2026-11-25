@@ -7,19 +7,23 @@
 #include "model.hpp"
 
 class InputManager {
-  private:
-    Model &m_model;
-    EventQueue m_event_queue{ std::make_shared<EventQueue::element_type>() };
-
   public:
     InputManager(Model &m);
+    ~InputManager();
 
-    auto event_queue() noexcept {
-        return m_event_queue;
-    }
+    InputManager(const InputManager &) = delete;
+    InputManager operator=(const InputManager &) = delete;
+
+    InputManager(InputManager &&) = delete;
+    InputManager operator=(InputManager &&) = delete;
+
+    auto event_queue() noexcept -> EventQueue;
 
     auto handle() -> bool;
-    auto reset_defaults() noexcept -> void;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> pImpl;
 };
 
 #endif
