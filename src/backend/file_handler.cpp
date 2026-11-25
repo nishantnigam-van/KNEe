@@ -21,6 +21,7 @@ void update_model(Model &model, const auto &path) {
         auto is_directory = fs::is_directory(entry.path());
         model.files.emplace_back(entry.path(), is_directory, is_directory ? 0 : fs::file_size(entry.path()));
     }
+    model.updated = true;
 }
 
 void sort_files(Model &model) {

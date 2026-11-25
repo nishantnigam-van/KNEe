@@ -3,19 +3,25 @@
 
 #include <memory>
 
-#include "model.hpp"
 #include "event_queue.hpp"
+#include "model.hpp"
 
 class Renderer {
   public:
     Renderer(const Model &m, EventQueue event_queue);
     ~Renderer();
 
+    Renderer(const Renderer &) = delete;
+    Renderer operator=(const Renderer &) = delete;
+
+    Renderer(Renderer &&) = delete;
+    Renderer operator=(Renderer &&) = delete;
+
     auto render() -> void;
 
   private:
     struct Impl;
-    std::unique_ptr<Impl> pImpl;
+    const std::unique_ptr<Impl> pImpl;
 };
 
 #endif
