@@ -25,9 +25,9 @@ struct Data_Rename {
     std::string name;
 };
 
-struct Data_Create_File { // handle this
+struct Data_Create_File { // so basically you just give me a string with is_directory and i will create a file in that
+                          // parent folder which is in model
     std::string name;
-    std::filesystem::path path; // you can chose not to give this // if not given creates in parent directory
     bool is_directory;
 };
 

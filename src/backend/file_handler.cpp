@@ -4,6 +4,7 @@
 #include "file_handler.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -93,8 +94,6 @@ void action_rename(Model &model, const Event &event) {
     auto &path = data.path;
     auto prev_selection = get_selection(model, path);
 
-    // rename( const std::filesystem::path& old_p,
-    //          const std::filesystem::path& new_p );
     std::error_code error;
     fs::rename(path, model.parent_path / data.name, error);
     if (error) {
@@ -111,14 +110,21 @@ void action_create_file(Model &model, const Event &event) {
     const auto &data = std::get<EVENT::Data_Create_File>(event.data); // kinda convert pointer to that struct
     std::error_code error;
     if (data.is_directory) {
-        if (data.name.length()) {
-            // if(fs::create_directory(data.path, const path &attributes, error_code &ec)) // add for multiple path
-            // passed
-        } else {
-            // add case for no name is passed and asked to create a directory
-        }
+        if (fs::exists(model.parent_path / data.name, error))
+            model.current_error = "Folder already exists";
+        else if (fs::create_directory(model.parent_path / data.name, error))
+            model.current_error = error.message();
     } else {
-        // add execution for creating file;
+        if (fs::exists(model.parent_path / data.name, error))
+            model.current_error = "File already exists";
+        else {
+            std::ofstream myFile(model.parent_path / data.name);
+            if (myFile.is_open()) {
+                myFile.close();
+            } else {
+                model.current_error = "Error creating file";
+            }
+        }
     }
 }
 
@@ -150,7 +156,7 @@ void handle_action(Model &model, const Event &event) {
             action_rename(model, event);
             break;
         case EVENT::Create_File:
-            // action_create_file(model,event);
+            action_create_file(model, event);
             break;
         default:
             break;
