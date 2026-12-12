@@ -1,13 +1,14 @@
 #include "renderer.hpp"
 
+#include "ftxui/ftxui.hpp"
+#include <algorithm>
 #include <climits>
 #include <format>
-#include <ftxui/component/event.hpp>
-#include <ftxui/dom/elements.hpp>
+#include <ftxui/component/app.hpp>
+#include <ftxui/component/component.hpp>
 #include <memory>
 
 #include "event.hpp"
-#include "ftxui/ftxui.hpp"
 
 namespace ui = ftxui;
 
@@ -49,7 +50,15 @@ struct Renderer::Impl {
 
     /* storing different input modes rather than recomputing */
     const ui::Component m_input_search{ _make_input([this]() -> void {
-        // TODO:
+        // NOTE: Maybe fuzzy-find?
+
+        const auto &model = this->m_model;
+        const auto files = model.files | std::views::transform([](const FileNode &f) { return f.path.filename(); });
+        if (auto found = std::find(files.begin(), files.end(), m_vimline_buf); found != files.end()) {
+            m_selected = found - files.begin();
+        } else {
+            m_vimline_buf = "Could not find the requested node";
+        }
         _set_mode(Mode::NORMAL);
     }) };
 
@@ -97,7 +106,7 @@ struct Renderer::Impl {
             ui::Color color;
         };
         static const auto attributes = std::array{
-            Attr{ '-', ui::Color::RGBA(0, 0, 0, 0) },
+            Attr{ '=', ui::Color::RGBA(0, 0, 0, 0) },
             Attr{ '>', ui::Color::LightSkyBlue1 },
         };
 
@@ -133,7 +142,7 @@ struct Renderer::Impl {
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
-        return ui::Input(&m_vimline_buf, "",
+        return ui::Input(&m_vimline_buf, "  yo bro",
                          ui::InputOption{
                              .transform = [](ui::InputState s) { return s.element; }, // no transform
                              .multiline = false,
@@ -163,8 +172,9 @@ struct Renderer::Impl {
         m_vimline->DetachAllChildren();
         switch (m_mode) {
             case Mode::NORMAL: {
-                m_vimline->Add(ui::Renderer([]() {
+                m_vimline->Add(ui::Renderer([this]() {
                     return ui::hbox({
+                               ui::text(this->m_vimline_buf) | ui::flex,
                                ui::filler(),
                                ui::separator(),
                                ui::text("NORMAL"),
@@ -218,6 +228,8 @@ struct Renderer::Impl {
                         return true;
                     } else if (ev == ui::Event::x || ev == ui::Event::X) {
                         /*
+                        NOTE: Too risky right now for this
+
                         const auto &files = rdata->model.files;
                         const auto &to_delete = files[rdata->selected].path;
                         m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
@@ -254,6 +266,8 @@ struct Renderer::Impl {
             return false;
         });
 
+        // TODO: when there are too many entries, it just lags the hell out so the plan is to add some form of
+        // virtualization thingy to only give ftxui the visible+extra entries so it doesn't lag the f out
         auto final_menu = ui::Renderer(menu, [this, menu]() {
             return ui::vbox({
                 window(ui::text(m_model.parent_path.string()) | ui::bold,
@@ -268,6 +282,8 @@ struct Renderer::Impl {
 
         return ui::Container::Vertical({ final_menu, final_vimline });
     }
+
+    // TODO: A component to confirm the actions taken till now
 };
 
 Renderer::Renderer(const Model &m, EventQueue event_queue) : pImpl(std::make_unique<Renderer::Impl>(m, event_queue)) {
