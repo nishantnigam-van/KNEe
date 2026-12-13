@@ -7,9 +7,7 @@ struct InputManager::Impl {
     EventQueue m_event_queue{ std::make_shared<EventQueue::element_type>() };
 
     Impl(Model &model) : m_model(model) {
-        create_default(model); // to create a root and update info with the current directory
-        // call this fxt to perform change needed
-        // handle_action(Model &model, const Event &event);
+        create_default(model);
     }
 
     auto reset_defaults() noexcept -> void {
