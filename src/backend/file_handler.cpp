@@ -44,13 +44,13 @@ void sort_files(Model &model) {
 // frontend will blindly trust model.to_select
 int get_selection(const Model &model, fs::path path) {
     const auto &files = model.files;
-    for (int i = 0; i < static_cast<int>(files.size()); i++) {
+    for (size_t i = 0; i < files.size(); i++) {
         if (files[i].path == path) {
             return i;
         }
     }
 
-    return -1;
+    return 0;
 }
 
 void action_open_folder(Model &model, const Event &event) {
@@ -110,10 +110,12 @@ void action_create_file(Model &model, const Event &event) {
     const auto &data = std::get<EVENT::Data_Create_File>(event.data); // kinda convert pointer to that struct
     std::error_code error;
     if (data.is_directory) {
-        if (fs::exists(model.parent_path / data.name, error))
-            model.current_error = "Folder already exists";
-        else if (fs::create_directory(model.parent_path / data.name, error))
+        fs::create_directory(model.parent_path / data.name, error);
+        if (error) {
             model.current_error = error.message();
+        }
+        update_model(model, model.parent_path);
+        sort_files(model);
     } else {
         if (fs::exists(model.parent_path / data.name, error))
             model.current_error = "File already exists";
@@ -121,6 +123,8 @@ void action_create_file(Model &model, const Event &event) {
             std::ofstream myFile(model.parent_path / data.name);
             if (myFile.is_open()) {
                 myFile.close();
+                update_model(model, model.parent_path);
+                sort_files(model);
             } else {
                 model.current_error = "Error creating file";
             }

@@ -6,6 +6,7 @@
 #include <format>
 #include <ftxui/component/app.hpp>
 #include <ftxui/component/component.hpp>
+#include <ftxui/component/component_options.hpp>
 #include <memory>
 
 #include "event.hpp"
@@ -38,6 +39,10 @@ struct Renderer::Impl {
     int m_cursor_position{ INT_MAX };
 
   private:
+    inline static const auto dir_fg{ ui::Color::LightSkyBlue1 };
+    inline static const auto file_fg{ ui::Color::RGBA(0, 0, 0, 0) };
+    inline static const auto focus_bg{ ui::Color(05, 05, 05, 255) };
+
     ui::App m_screen{ ui::App::TerminalOutput() };
 
     // this is only a container, the CatchEvent layer belongs to the parent
@@ -50,12 +55,13 @@ struct Renderer::Impl {
 
     /* storing different input modes rather than recomputing */
     const ui::Component m_input_search{ _make_input([this]() -> void {
-        // NOTE: Maybe fuzzy-find?
+        // NOTE: Maybe fuzzy-find? and in backend?
 
         const auto &model = this->m_model;
         const auto files = model.files | std::views::transform([](const FileNode &f) { return f.path.filename(); });
         if (auto found = std::find(files.begin(), files.end(), m_vimline_buf); found != files.end()) {
             m_selected = found - files.begin();
+            m_vimline_buf = std::format("Found {}", (*found).string());
         } else {
             m_vimline_buf = "Could not find the requested node";
         }
@@ -64,6 +70,7 @@ struct Renderer::Impl {
 
     const ui::Component m_input_create{ _make_input([this]() -> void {
         m_event_queue->emplace(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
+        m_vimline_buf.clear();
         _set_mode(Mode::NORMAL);
     }) };
 
@@ -87,8 +94,14 @@ struct Renderer::Impl {
         m_menu->DetachAllChildren();
 
         const auto &files = m_model.files;
-        for (const auto &f : files) {
-            m_menu->Add(_get_entry(f));
+        if (files.size() == 0) {
+            // NOTE: Adding a focusable child to m_menu so that event handling doesn't bug out
+            // when there are no children
+            m_menu->Add(ui::Renderer([](bool focused) { return ui::text("Nothing in here twin"); }));
+        } else {
+            for (const auto &f : files) {
+                m_menu->Add(_get_entry(f));
+            }
         }
         m_selected = m_model.to_select;
 
@@ -102,15 +115,16 @@ struct Renderer::Impl {
   private:
     static auto _get_entry(const FileNode &f) -> ui::Component {
         struct Attr {
-            char icon;
             ui::Color color;
+            char icon;
+            char suffix;
         };
         static const auto attributes = std::array{
-            Attr{ '=', ui::Color::RGBA(0, 0, 0, 0) },
-            Attr{ '>', ui::Color::LightSkyBlue1 },
+            Attr{ file_fg, '=', '\0' },
+            Attr{ dir_fg, '>', '/' },
         };
 
-        const auto [icon, color] = attributes[f.is_directory];
+        const auto [color, icon, suffix] = attributes[f.is_directory];
         const auto prefix = [icon](const bool focused) -> std::string_view {
             // NOTE: works only for single-thread and not sure if good design but ehh
             static char ret[] = "00";
@@ -125,20 +139,21 @@ struct Renderer::Impl {
             return ret;
         };
 
-        return ui::MenuEntry(f.path.filename().string(),
-                             ui::MenuEntryOption{ .transform = [prefix, color](ui::EntryState state) -> ui::Element {
-                                 state.label = std::format("{}  {}", prefix(state.focused), state.label);
-                                 ui::Element e = ui::text(state.label);
+        return ui::MenuEntry(
+            f.path.filename().string(),
+            ui::MenuEntryOption{ .transform = [prefix, color, suffix](ui::EntryState state) -> ui::Element {
+                state.label = std::format("{}  {}{}", prefix(state.focused), state.label, suffix);
+                ui::Element e = ui::text(state.label);
 
-                                 e = e | ui::color(color);
+                e |= ui::color(color);
 
-                                 if (state.focused) {
-                                     e |= ui::bgcolor(ui::Color::RGBA(05, 05, 05, 255));
-                                     e |= ui::bold;
-                                 }
+                if (state.focused) {
+                    e |= ui::bgcolor(focus_bg);
+                    e |= ui::bold;
+                }
 
-                                 return e;
-                             } });
+                return e;
+            } });
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
@@ -211,7 +226,15 @@ struct Renderer::Impl {
         this->update_menu();
         _set_mode(Mode::NORMAL);
 
-        auto menu = ui::CatchEvent(m_menu, [this](ftxui::Event ev) {
+        // TODO: when there are too many entries, it just lags the hell out so the plan is to add some form of
+        // virtualization thingy to only give ftxui the visible+extra entries so it doesn't lag the f out
+        auto menu = ui::Renderer(m_menu, [this]() {
+            return ui::vbox({
+                window(ui::text(m_model.parent_path.string()) | ui::bold,
+                       m_menu->Render() | ui::vscroll_indicator | ui::frame | ui::size(ui::HEIGHT, ui::LESS_THAN, 20)),
+            });
+        });
+        auto final_menu = ui::CatchEvent(menu, [this](ftxui::Event ev) {
             switch (m_mode) {
                 case Mode::NORMAL:
                     if (ev == ftxui::Event::q || ev == ftxui::Event::Q) {
@@ -252,7 +275,12 @@ struct Renderer::Impl {
             return false;
         });
 
-        auto vimline = ui::CatchEvent(m_vimline, [this](ui::Event ev) {
+        auto vimline = ui::Renderer(m_vimline, [this]() {
+            return ui::vbox({
+                m_vimline->Render() | ui::border,
+            });
+        });
+        auto final_vimline = ui::CatchEvent(vimline, [this](ui::Event ev) {
             if (ev == ui::Event::Escape) {
                 _set_mode(Mode::NORMAL);
                 return true;
@@ -264,20 +292,6 @@ struct Renderer::Impl {
             }
 
             return false;
-        });
-
-        // TODO: when there are too many entries, it just lags the hell out so the plan is to add some form of
-        // virtualization thingy to only give ftxui the visible+extra entries so it doesn't lag the f out
-        auto final_menu = ui::Renderer(menu, [this, menu]() {
-            return ui::vbox({
-                window(ui::text(m_model.parent_path.string()) | ui::bold,
-                       menu->Render() | ui::vscroll_indicator | ui::frame | ui::size(ui::HEIGHT, ui::LESS_THAN, 20)),
-            });
-        });
-        auto final_vimline = ui::Renderer(vimline, [vimline]() {
-            return ui::vbox({
-                vimline->Render() | ui::border,
-            });
         });
 
         return ui::Container::Vertical({ final_menu, final_vimline });
