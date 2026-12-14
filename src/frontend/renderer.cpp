@@ -4,9 +4,6 @@
 #include <algorithm>
 #include <climits>
 #include <format>
-#include <ftxui/component/app.hpp>
-#include <ftxui/component/component.hpp>
-#include <ftxui/component/component_options.hpp>
 #include <memory>
 
 #include "event.hpp"
@@ -22,6 +19,9 @@ enum class Mode : std::uint8_t {
     RENAME,
 };
 
+const auto DIR_FG{ ui::Color::LightSkyBlue1 };
+const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
+const auto FOCUS_BG{ ui::Color::RGBA(05, 05, 05, 255) };
 } // namespace
 
 struct Renderer::Impl {
@@ -39,11 +39,7 @@ struct Renderer::Impl {
     int m_cursor_position{ INT_MAX };
 
   private:
-    inline static const auto dir_fg{ ui::Color::LightSkyBlue1 };
-    inline static const auto file_fg{ ui::Color::RGBA(0, 0, 0, 0) };
-    inline static const auto focus_bg{ ui::Color(05, 05, 05, 255) };
-
-    ui::App m_screen{ ui::App::TerminalOutput() };
+    ui::App m_app{ ui::App::TerminalOutput() };
 
     // this is only a container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
@@ -82,12 +78,17 @@ struct Renderer::Impl {
         },
         &m_cursor_position) };
 
+    /* Modal related */
+    ui::Component m_modal_comp{ ui::Container::Vertical({}) };
+    bool m_modal_show{ false };
+
     // The final component is not stored and instead passed directly to ui::Loop,
     // the Renderer only holds handles to components it would manage
-    ui::Loop m_loop{ &m_screen, _init_component() };
+    ui::Loop m_loop{ &m_app, _init_component() };
 
   public:
     Impl(const Model &model, EventQueue event_queue) : m_model(model), m_event_queue(event_queue) {
+        m_app.ForceHandleCtrlC(false);
     }
 
     auto update_menu() -> void {
@@ -105,7 +106,7 @@ struct Renderer::Impl {
         }
         m_selected = m_model.to_select;
 
-        m_screen.RequestAnimationFrame();
+        m_app.RequestAnimationFrame();
     }
 
     auto run_once_block() -> void {
@@ -114,46 +115,32 @@ struct Renderer::Impl {
 
   private:
     static auto _get_entry(const FileNode &f) -> ui::Component {
-        struct Attr {
-            ui::Color color;
-            char icon;
-            char suffix;
-        };
-        static const auto attributes = std::array{
-            Attr{ file_fg, '=', '\0' },
-            Attr{ dir_fg, '>', '/' },
-        };
+        const auto is_directory = f.is_directory;
+        return ui::MenuEntry(f.path.filename().string(),
+                             ui::MenuEntryOption{ .transform = [is_directory](ui::EntryState state) -> ui::Element {
+                                 char pfx{ '=' };
+                                 ui::Color color{ FILE_FG };
+                                 if (is_directory) {
+                                     pfx = '>';
+                                     color = DIR_FG;
+                                     state.label += '/';
+                                 }
 
-        const auto [color, icon, suffix] = attributes[f.is_directory];
-        const auto prefix = [icon](const bool focused) -> std::string_view {
-            // NOTE: works only for single-thread and not sure if good design but ehh
-            static char ret[] = "00";
+                                 std::string entry{};
+                                 entry.reserve(state.label.size() + 6);
+                                 ui::Element e;
+                                 if (state.focused) {
+                                     std::format_to(std::back_inserter(entry), "{}>  {}", pfx, state.label);
+                                     e = ui::text(entry);
+                                     e = e | ui::bgcolor(FOCUS_BG) | ui::bold;
+                                 } else {
+                                     std::format_to(std::back_inserter(entry), "{}  {}", pfx, state.label);
+                                     e = ui::text(entry);
+                                 }
+                                 e |= ui::color(color);
 
-            ret[0] = icon;
-
-            if (focused) {
-                ret[1] = '>';
-            } else {
-                ret[1] = '\0';
-            }
-            return ret;
-        };
-
-        return ui::MenuEntry(
-            f.path.filename().string(),
-            ui::MenuEntryOption{ .transform = [prefix, color, suffix](ui::EntryState state) -> ui::Element {
-                state.label = std::format("{}  {}{}", prefix(state.focused), state.label, suffix);
-                ui::Element e = ui::text(state.label);
-
-                e |= ui::color(color);
-
-                if (state.focused) {
-                    e |= ui::bgcolor(focus_bg);
-                    e |= ui::bold;
-                }
-
-                return e;
-            } });
+                                 return e;
+                             } });
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
@@ -222,42 +209,85 @@ struct Renderer::Impl {
         }
     };
 
+    auto _confirm_modal(ui::Component rd, std::function<void(void)> yes, std::function<void(void)> no) -> void {
+        m_modal_comp->DetachAllChildren();
+        auto modal_layout = ui::Renderer(rd, [rd]() {
+            return ui::vbox({
+                       ui::text("Are you sure?") | ui::center,
+                       ui::text(""),
+                       rd->Render() | ui::flex,
+                       ui::text(""),
+                       ui::hbox({
+                           ui::text("[y]es  "),
+                           ui::text("  [n]o"),
+                       }) | ui::center,
+                   }) |
+                   ui::border;
+        });
+        auto modal =
+            modal_layout | ui::CatchEvent([this, yes = std::move(yes), no = std::move(no)](ui::Event ev) -> bool {
+                if (ev == ui::Event::Escape || ev == ui::Event::n) {
+                    m_modal_show = false;
+                    return true;
+                } else if (ev == ui::Event::y) {
+                    yes();
+                    m_modal_show = false;
+                    return true;
+                }
+                return false;
+            });
+        m_modal_comp->Add(modal);
+        m_modal_show = true;
+    }
+
+    auto _delete_modal(const std::filesystem::path &to_delete) {
+        auto yes = [&]() { m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete }); };
+        auto no = []() {};
+        _confirm_modal(ui::Renderer([&](bool focused) {
+                           return ui::hbox({
+                               ui::text("DELETE  ") | ui::color(ui::Color::Red),
+                               ui::text(std::format("{}", to_delete.filename().string())),
+                           });
+                       }),
+                       yes, no);
+    }
+
     auto _init_component() -> ui::Component {
         this->update_menu();
         _set_mode(Mode::NORMAL);
 
         // TODO: when there are too many entries, it just lags the hell out so the plan is to add some form of
         // virtualization thingy to only give ftxui the visible+extra entries so it doesn't lag the f out
-        auto menu = ui::Renderer(m_menu, [this]() {
+        auto menu_layout = ui::Renderer(m_menu, [this]() {
             return ui::vbox({
                 window(ui::text(m_model.parent_path.string()) | ui::bold,
                        m_menu->Render() | ui::vscroll_indicator | ui::frame | ui::size(ui::HEIGHT, ui::LESS_THAN, 20)),
             });
         });
-        auto final_menu = ui::CatchEvent(menu, [this](ftxui::Event ev) {
+        auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
             switch (m_mode) {
                 case Mode::NORMAL:
-                    if (ev == ftxui::Event::q || ev == ftxui::Event::Q) {
+                    if (ev == ui::Event::q || ev == ui::Event::Q) {
                         m_event_queue->push({ EVENT::QUIT, {} });
-                        m_screen.Exit();
+                        m_app.Exit();
                         return true;
+                    } else if (ev == ui::Event::G) {
+                        m_selected = INT_MAX;
+                    } else if (ev == ui::Event::g) {
+                        m_selected = 0;
                     } else if (ev == ui::Event::J) {
-                        const auto &files = m_model.files;
-                        const auto &to_open = files[m_selected].path;
+                        const auto &files{ m_model.files };
+                        const auto &to_open{ files[m_selected].path };
                         m_event_queue->emplace(EVENT::Open, EVENT::Data_OpenFolder{ .path = to_open });
                         return true;
                     } else if (ev == ui::Event::K) {
                         m_event_queue->emplace(EVENT::Open_Parent_Folder, nullptr);
                         return true;
                     } else if (ev == ui::Event::x || ev == ui::Event::X) {
-                        /*
-                        NOTE: Too risky right now for this
-
-                        const auto &files = rdata->model.files;
-                        const auto &to_delete = files[rdata->selected].path;
-                        m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
+                        const auto &files{ m_model.files };
+                        const auto &to_delete{ files[m_selected].path };
+                        _delete_modal(to_delete);
                         return true;
-                        */
                     } else if (ev == ui::Event::Character('/')) {
                         _set_mode(Mode::SEARCH);
                         return true;
@@ -275,12 +305,12 @@ struct Renderer::Impl {
             return false;
         });
 
-        auto vimline = ui::Renderer(m_vimline, [this]() {
+        auto vimline_layout = ui::Renderer(m_vimline, [this]() {
             return ui::vbox({
                 m_vimline->Render() | ui::border,
             });
         });
-        auto final_vimline = ui::CatchEvent(vimline, [this](ui::Event ev) {
+        auto vimline = ui::CatchEvent(vimline_layout, [this](ui::Event ev) -> bool {
             if (ev == ui::Event::Escape) {
                 _set_mode(Mode::NORMAL);
                 return true;
@@ -294,7 +324,16 @@ struct Renderer::Impl {
             return false;
         });
 
-        return ui::Container::Vertical({ final_menu, final_vimline });
+        auto root = ui::Container::Vertical({ menu, vimline }) | ui::CatchEvent([this](ui::Event ev) -> bool {
+                        if (ev == ui::Event::CtrlC) {
+                            m_event_queue->push({ EVENT::QUIT, {} });
+                            m_app.Exit();
+                            return true;
+                        }
+                        return false;
+                    });
+
+        return root | ui::Modal(m_modal_comp, &m_modal_show);
     }
 
     // TODO: A component to confirm the actions taken till now
@@ -306,8 +345,8 @@ Renderer::Renderer(const Model &m, EventQueue event_queue) : pImpl(std::make_uni
 Renderer::~Renderer() = default;
 
 auto Renderer::render() -> void {
-    auto &impl = this->pImpl;
-    const auto &model = impl->m_model;
+    auto &impl{ this->pImpl };
+    const auto &model{ impl->m_model };
     if (model.updated) {
         impl->update_menu();
     }
