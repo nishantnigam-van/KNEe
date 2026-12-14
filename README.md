@@ -3,7 +3,7 @@
 To build and run
 ```sh
 # Build
-cmake -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --parallel
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 
 # Run
 ./build/knee
