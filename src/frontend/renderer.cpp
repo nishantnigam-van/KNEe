@@ -19,6 +19,10 @@ enum class Mode : std::uint8_t {
     RENAME,
 };
 
+struct EntryData {
+    bool remain_focus;
+};
+
 const auto DIR_FG{ ui::Color::LightSkyBlue1 };
 const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
 const auto FOCUS_BG{ ui::Color::RGBA(05, 05, 05, 255) };
@@ -29,21 +33,23 @@ struct Renderer::Impl {
     const Model &m_model;
     EventQueue m_event_queue;
 
+  private:
     Mode m_mode{ Mode::NORMAL };
 
+    // current MenuEntry selection
     int m_selected{ 0 };
+
+    // holds persistent state, so anything can be changed any time
+    std::vector<EntryData> m_entry_data;
+
+    // this is only a container, the CatchEvent layer belongs to the parent
+    // component set in _init_component()
+    ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
 
     // Every vimline input component shares this buffer. This only works because
     // only one mode can be active any time (invaraint)
     std::string m_vimline_buf{};
     int m_cursor_position{ INT_MAX };
-
-  private:
-    ui::App m_app{ ui::App::TerminalOutput() };
-
-    // this is only a container, the CatchEvent layer belongs to the parent
-    // component set in _init_component()
-    ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
 
     // this is only a container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
@@ -82,6 +88,8 @@ struct Renderer::Impl {
     ui::Component m_modal_comp{ ui::Container::Vertical({}) };
     bool m_modal_show{ false };
 
+    ui::App m_app{ ui::App::TerminalOutput() };
+
     // The final component is not stored and instead passed directly to ui::Loop,
     // the Renderer only holds handles to components it would manage
     ui::Loop m_loop{ &m_app, _init_component() };
@@ -93,15 +101,20 @@ struct Renderer::Impl {
 
     auto update_menu() -> void {
         m_menu->DetachAllChildren();
-
         const auto &files = m_model.files;
         if (files.size() == 0) {
-            // NOTE: Adding a focusable child to m_menu so that event handling doesn't bug out
-            // when there are no children
+            // NOTE: Adding a focusable child to m_menu so that event handling
+            // doesn't bug out when there are no children
             m_menu->Add(ui::Renderer([](bool focused) { return ui::text("Nothing in here twin"); }));
         } else {
+            m_entry_data.clear();
+            m_entry_data.reserve(files.size());
             for (const auto &f : files) {
-                m_menu->Add(_get_entry(f));
+                m_entry_data.push_back(_gen_entry_data(f));
+            }
+
+            for (size_t i = 0; i < files.size(); i++) {
+                m_menu->Add(_get_entry(files[i], m_entry_data[i]));
             }
         }
         m_selected = m_model.to_select;
@@ -114,33 +127,41 @@ struct Renderer::Impl {
     }
 
   private:
-    static auto _get_entry(const FileNode &f) -> ui::Component {
+    static auto _gen_entry_data(const FileNode &f) -> EntryData {
+        return EntryData{
+            .remain_focus = false,
+        };
+    }
+
+    static auto _get_entry(const FileNode &f, const EntryData &ed) -> ui::Component {
         const auto is_directory = f.is_directory;
         return ui::MenuEntry(f.path.filename().string(),
-                             ui::MenuEntryOption{ .transform = [is_directory](ui::EntryState state) -> ui::Element {
-                                 char pfx{ '=' };
-                                 ui::Color color{ FILE_FG };
-                                 if (is_directory) {
-                                     pfx = '>';
-                                     color = DIR_FG;
-                                     state.label += '/';
-                                 }
+                             ui::MenuEntryOption{
+                                 .transform = [&ed, is_directory](ui::EntryState state) -> ui::Element {
+                                     char pfx{ '=' };
+                                     ui::Color color{ FILE_FG };
+                                     if (is_directory) {
+                                         pfx = '>';
+                                         color = DIR_FG;
+                                         state.label += '/';
+                                     }
 
-                                 std::string entry{};
-                                 entry.reserve(state.label.size() + 6);
-                                 ui::Element e;
-                                 if (state.focused) {
-                                     std::format_to(std::back_inserter(entry), "{}>  {}", pfx, state.label);
-                                     e = ui::text(entry);
-                                     e = e | ui::bgcolor(FOCUS_BG) | ui::bold;
-                                 } else {
-                                     std::format_to(std::back_inserter(entry), "{}  {}", pfx, state.label);
-                                     e = ui::text(entry);
-                                 }
-                                 e |= ui::color(color);
+                                     std::string entry{};
+                                     entry.reserve(state.label.size() + 6);
+                                     ui::Element e;
+                                     if (state.focused || ed.remain_focus) {
+                                         std::format_to(std::back_inserter(entry), "{}>  {}", pfx, state.label);
+                                         e = ui::text(entry);
+                                         e = e | ui::bold | ui::bgcolor(FOCUS_BG);
+                                     } else {
+                                         std::format_to(std::back_inserter(entry), "{}  {}", pfx, state.label);
+                                         e = ui::text(entry);
+                                     }
+                                     e |= ui::color(color);
 
-                                 return e;
-                             } });
+                                     return e;
+                                 },
+                             });
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
@@ -153,7 +174,7 @@ struct Renderer::Impl {
                          });
     }
     auto _make_input(ui::InputOption option) -> ui::Component {
-        return ui::Input(&m_vimline_buf, "", option);
+        return ui::Input(&m_vimline_buf, "  yo bro", option);
     }
 
     auto _set_vimline(ui::Component input, std::string_view input_type) -> void {
@@ -170,10 +191,13 @@ struct Renderer::Impl {
     }
 
     auto _set_mode(Mode m) -> void {
+        static auto prev_selection = m_selected;
+
         m_mode = m;
         m_vimline->DetachAllChildren();
         switch (m_mode) {
             case Mode::NORMAL: {
+                m_entry_data[prev_selection].remain_focus = false;
                 m_vimline->Add(ui::Renderer([this]() {
                     return ui::hbox({
                                ui::text(this->m_vimline_buf) | ui::flex,
@@ -189,6 +213,8 @@ struct Renderer::Impl {
 
             case Mode::SEARCH: {
                 m_vimline_buf.clear();
+                m_entry_data[m_selected].remain_focus = true;
+                prev_selection = m_selected;
                 _set_vimline(m_input_search, "SEARCH");
                 break;
             }
@@ -203,6 +229,8 @@ struct Renderer::Impl {
                 m_vimline_buf.clear();
                 m_vimline_buf = m_model.files[m_selected].path.filename().string();
                 m_cursor_position = INT_MAX;
+                m_entry_data[m_selected].remain_focus = true;
+                prev_selection = m_selected;
                 _set_vimline(m_input_rename, "RENAME");
                 break;
             }
@@ -227,6 +255,7 @@ struct Renderer::Impl {
         auto modal =
             modal_layout | ui::CatchEvent([this, yes = std::move(yes), no = std::move(no)](ui::Event ev) -> bool {
                 if (ev == ui::Event::Escape || ev == ui::Event::n) {
+                    no();
                     m_modal_show = false;
                     return true;
                 } else if (ev == ui::Event::y) {
@@ -240,24 +269,22 @@ struct Renderer::Impl {
         m_modal_show = true;
     }
 
-    auto _delete_modal(const std::filesystem::path &to_delete) {
-        auto yes = [&]() { m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete }); };
-        auto no = []() {};
-        _confirm_modal(ui::Renderer([&](bool focused) {
-                           return ui::hbox({
-                               ui::text("DELETE  ") | ui::color(ui::Color::Red),
-                               ui::text(std::format("{}", to_delete.filename().string())),
-                           });
-                       }),
-                       yes, no);
+    auto _delete_modal(const std::filesystem::path &to_delete) -> ui::Component {
+        return ui::Renderer([&](bool focused) {
+            return ui::hbox({
+                ui::text("DELETE  ") | ui::color(ui::Color::Red),
+                ui::text(std::format("{}", to_delete.filename().string())),
+            });
+        });
     }
 
     auto _init_component() -> ui::Component {
         this->update_menu();
         _set_mode(Mode::NORMAL);
 
-        // TODO: when there are too many entries, it just lags the hell out so the plan is to add some form of
-        // virtualization thingy to only give ftxui the visible+extra entries so it doesn't lag the f out
+        // TODO: when there are too many entries, it just lags the hell out so the
+        // plan is to add some form of virtualization thingy to only give ftxui the
+        // visible+extra entries so it doesn't lag the f out
         auto menu_layout = ui::Renderer(m_menu, [this]() {
             return ui::vbox({
                 window(ui::text(m_model.parent_path.string()) | ui::bold,
@@ -286,7 +313,13 @@ struct Renderer::Impl {
                     } else if (ev == ui::Event::x || ev == ui::Event::X) {
                         const auto &files{ m_model.files };
                         const auto &to_delete{ files[m_selected].path };
-                        _delete_modal(to_delete);
+                        const auto delete_modal = _delete_modal(to_delete);
+                        _confirm_modal(
+                            delete_modal,
+                            [this, to_delete]() {
+                                m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
+                            },
+                            []() {});
                         return true;
                     } else if (ev == ui::Event::Character('/')) {
                         _set_mode(Mode::SEARCH);
@@ -346,7 +379,7 @@ Renderer::~Renderer() = default;
 
 auto Renderer::render() -> void {
     auto &impl{ this->pImpl };
-    const auto &model{ impl->m_model };
+    auto &model{ impl->m_model };
     if (model.updated) {
         impl->update_menu();
     }
