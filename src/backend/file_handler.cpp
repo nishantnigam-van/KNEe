@@ -110,21 +110,25 @@ void action_create_file(Model &model, const Event &event) {
     const auto &data = std::get<EVENT::Data_Create_File>(event.data); // kinda convert pointer to that struct
     std::error_code error;
     if (data.is_directory) {
-        fs::create_directory(model.parent_path / data.name, error);
+        const auto final = model.parent_path / data.name;
+        fs::create_directory(final, error);
         if (error) {
             model.current_error = error.message();
         }
         update_model(model, model.parent_path);
         sort_files(model);
+        model.to_select = get_selection(model, final);
     } else {
         if (fs::exists(model.parent_path / data.name, error))
             model.current_error = "File already exists";
         else {
+            const auto final = model.parent_path / data.name;
             std::ofstream myFile(model.parent_path / data.name);
             if (myFile.is_open()) {
                 myFile.close();
                 update_model(model, model.parent_path);
                 sort_files(model);
+                model.to_select = get_selection(model, final);
             } else {
                 model.current_error = "Error creating file";
             }
