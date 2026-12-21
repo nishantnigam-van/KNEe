@@ -5,6 +5,7 @@
 #include <climits>
 #include <format>
 #include <memory>
+#include <ranges>
 
 #include "event.hpp"
 #include "virtual_menu.hpp"
