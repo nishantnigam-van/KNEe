@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "event.hpp"
+#include "virtual_menu.hpp"
 
 namespace ui = ftxui;
 
@@ -26,6 +27,7 @@ struct EntryData {
 const auto DIR_FG{ ui::Color::LightSkyBlue1 };
 const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
 const auto FOCUS_BG{ ui::Color::RGBA(05, 05, 05, 255) };
+
 } // namespace
 
 struct Renderer::Impl {
@@ -44,7 +46,8 @@ struct Renderer::Impl {
 
     // this is only a container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
-    ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
+    ui::Component m_menu{ ui::VirtualMenu(&m_selected, 20) };
+    // ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
 
     // Every vimline input component shares this buffer. This only works because
     // only one mode can be active any time (invaraint)
@@ -73,6 +76,7 @@ struct Renderer::Impl {
     const ui::Component m_input_create{ _make_input([this]() -> void {
         m_event_queue->emplace(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
         m_vimline_buf.clear();
+        m_selected = m_model.to_select;
         _set_mode(Mode::NORMAL);
     }) };
 
@@ -287,11 +291,15 @@ struct Renderer::Impl {
         // visible+extra entries so it doesn't lag the f out
         auto menu_layout = ui::Renderer(m_menu, [this]() {
             return ui::vbox({
-                window(ui::text(m_model.parent_path.string()) | ui::bold,
-                       m_menu->Render() | ui::vscroll_indicator | ui::frame | ui::size(ui::HEIGHT, ui::LESS_THAN, 20)),
+                window(ui::text(m_model.parent_path.string()) | ui::bold, m_menu->Render()),
             });
         });
         auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
+            struct input_state_t {
+                uint8_t gg_count{ 0 };
+            };
+            static input_state_t inp{};
+
             switch (m_mode) {
                 case Mode::NORMAL:
                     if (ev == ui::Event::q || ev == ui::Event::Q) {
@@ -301,7 +309,11 @@ struct Renderer::Impl {
                     } else if (ev == ui::Event::G) {
                         m_selected = INT_MAX;
                     } else if (ev == ui::Event::g) {
-                        m_selected = 0;
+                        inp.gg_count++;
+                        if (inp.gg_count == 2) {
+                            m_selected = 0;
+                            inp.gg_count = 0;
+                        }
                     } else if (ev == ui::Event::J) {
                         const auto &files{ m_model.files };
                         const auto &to_open{ files[m_selected].path };
@@ -345,6 +357,7 @@ struct Renderer::Impl {
         });
         auto vimline = ui::CatchEvent(vimline_layout, [this](ui::Event ev) -> bool {
             if (ev == ui::Event::Escape) {
+                m_vimline_buf.clear();
                 _set_mode(Mode::NORMAL);
                 return true;
             }
@@ -385,3 +398,18 @@ auto Renderer::render() -> void {
     }
     impl->run_once_block();
 }
+
+/* How it works? */
+/*
+ * Writing this so I don't forget in future
+ *
+ * 2 main components => menu + vimline
+ *
+ * menu     => [MenuEntry {EntryData}] (each entry has a EntryData state, so each entry can be seperately manipulated)
+ * vimline  => Input (m_vimlne_buf, a common buffer shared by each state, works cuz only mode is ever active)
+ *
+ * these are then wrapped with CatchEvent for input handling, the input_state_t is for multi-key stuff
+ * the input handling is weird but simple enough for the scope
+ *
+ * modal    => confirm_modal
+ * */
