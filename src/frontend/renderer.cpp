@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <climits>
 #include <format>
+#include <ftxui/component/event.hpp>
 #include <memory>
 #include <ranges>
 
@@ -34,7 +35,7 @@ const auto FOCUS_BG{ ui::Color::RGBA(05, 05, 05, 255) };
 struct Renderer::Impl {
   public:
     const Model &m_model;
-    EventQueue m_event_queue;
+    std::shared_ptr<EventQueue> m_event_queue;
 
   private:
     Mode m_mode{ Mode::NORMAL };
@@ -55,6 +56,9 @@ struct Renderer::Impl {
     std::string m_vimline_buf{};
     int m_cursor_position{ INT_MAX };
 
+    // to display messages to user on vimline when in normal mode
+    ui::Element m_vimline_out{ ui::text("") };
+
     // this is only a container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
     ui::Component m_vimline{ ui::Container::Horizontal({}, nullptr) };
@@ -64,22 +68,20 @@ struct Renderer::Impl {
         // NOTE: Maybe fuzzy-find? and in backend?
 
         const auto &model = this->m_model;
-        const auto files = model.files | std::views::transform([](const FileNode &f) { return f.path.filename(); });
+        const auto files = model.nodes | std::views::transform([](const FileNode &f) { return f.path.filename(); });
 
         if (auto found = std::find(files.begin(), files.end(), m_vimline_buf); found != files.end()) {
             m_selected = found - files.begin();
-            m_vimline_buf = std::format("Found {}", (*found).string());
+            m_vimline_out = ui::text(std::format("Found {}", (*found).string()));
         } else {
-            m_vimline_buf = "Could not find the requested node";
+            m_vimline_out = ui::text("Could not find the requested node");
         }
 
         _set_mode(Mode::NORMAL);
     }) };
 
     const ui::Component m_input_create{ _make_input([this]() -> void {
-        m_event_queue->emplace(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
-
-        m_vimline_buf.clear();
+        m_event_queue->emplace_back(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
 
         m_selected = m_model.to_select;
 
@@ -88,8 +90,8 @@ struct Renderer::Impl {
 
     const ui::Component m_input_rename{ _make_input(
         [this]() -> void {
-            m_event_queue->emplace(EVENT::Rename,
-                                   EVENT::Data_Rename{ .path = m_model.files[m_selected].path, .name = m_vimline_buf });
+            m_event_queue->emplace_back(
+                EVENT::Rename, EVENT::Data_Rename{ .path = m_model.nodes[m_selected].path, .name = m_vimline_buf });
             _set_mode(Mode::NORMAL);
         },
         &m_cursor_position) };
@@ -105,14 +107,14 @@ struct Renderer::Impl {
     ui::Loop m_loop{ &m_app, _init_component() };
 
   public:
-    Impl(const Model &model, EventQueue event_queue) : m_model(model), m_event_queue(event_queue) {
+    Impl(const Model &model, std::shared_ptr<EventQueue> event_queue) : m_model(model), m_event_queue(event_queue) {
         m_app.ForceHandleCtrlC(false);
     }
 
     auto update_menu() -> void {
         m_menu->DetachAllChildren();
 
-        const auto &files = m_model.files;
+        const auto &files = m_model.nodes;
         if (files.size() == 0) {
             // NOTE: Adding a focusable child to m_menu so that event handling
             // doesn't bug out when there are no children
@@ -131,6 +133,25 @@ struct Renderer::Impl {
 
         m_selected = m_model.to_select;
 
+        m_app.RequestAnimationFrame();
+    }
+
+    auto set_error(Error err) -> void {
+        switch (err.level) {
+            case Error::CONTINUE: {
+                // TODO: will change, hopefully
+                m_vimline_out = ui::text(std::format("[Continue?] {}", err.msg));
+                break;
+            }
+            case Error::WARNING: {
+                m_vimline_out = ui::text(std::format("[WARN] {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
+                break;
+            }
+            case Error::FATAL: {
+                // damage is already done :)
+                break;
+            }
+        }
         m_app.RequestAnimationFrame();
     }
 
@@ -212,7 +233,7 @@ struct Renderer::Impl {
                 m_entry_data[prev_selection].remain_focus = false;
                 m_vimline->Add(ui::Renderer([this]() {
                     return ui::hbox({
-                               ui::text(this->m_vimline_buf) | ui::flex,
+                               m_vimline_out | ui::flex,
                                ui::filler(),
                                ui::separator(),
                                ui::text("NORMAL"),
@@ -244,7 +265,7 @@ struct Renderer::Impl {
 
             case Mode::RENAME: {
                 m_vimline_buf.clear();
-                m_vimline_buf = m_model.files[m_selected].path.filename().string();
+                m_vimline_buf = m_model.nodes[m_selected].path.filename().string();
                 m_cursor_position = INT_MAX;
 
                 m_entry_data[m_selected].remain_focus = true;
@@ -317,7 +338,7 @@ struct Renderer::Impl {
             switch (m_mode) {
                 case Mode::NORMAL:
                     if (ev == ui::Event::q || ev == ui::Event::Q) {
-                        m_event_queue->push({ EVENT::QUIT, {} });
+                        m_event_queue->emplace_back(EVENT::QUIT, nullptr);
                         m_app.Exit();
                         return true;
                     } else if (ev == ui::Event::G) {
@@ -329,21 +350,21 @@ struct Renderer::Impl {
                             inp.gg_count = 0;
                         }
                     } else if (ev == ui::Event::J) {
-                        const auto &files{ m_model.files };
+                        const auto &files{ m_model.nodes };
                         const auto &to_open{ files[m_selected].path };
-                        m_event_queue->emplace(EVENT::Open, EVENT::Data_OpenFolder{ .path = to_open });
+                        m_event_queue->emplace_back(EVENT::Open, EVENT::Data_OpenFolder{ .path = to_open });
                         return true;
                     } else if (ev == ui::Event::K) {
-                        m_event_queue->emplace(EVENT::Open_Parent_Folder, nullptr);
+                        m_event_queue->emplace_back(EVENT::Open_Parent_Folder, nullptr);
                         return true;
                     } else if (ev == ui::Event::x || ev == ui::Event::X) {
-                        const auto &files{ m_model.files };
+                        const auto &files{ m_model.nodes };
                         const auto &to_delete{ files[m_selected].path };
                         const auto delete_modal = _delete_modal(to_delete);
                         _confirm_modal(
                             delete_modal,
                             [this, to_delete]() {
-                                m_event_queue->emplace(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
+                                m_event_queue->emplace_back(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
                             },
                             []() {});
                         return true;
@@ -372,6 +393,7 @@ struct Renderer::Impl {
         auto vimline = ui::CatchEvent(vimline_layout, [this](ui::Event ev) -> bool {
             if (ev == ui::Event::Escape) {
                 m_vimline_buf.clear();
+                m_vimline_out = ui::text("");
                 _set_mode(Mode::NORMAL);
                 return true;
             }
@@ -386,7 +408,7 @@ struct Renderer::Impl {
 
         auto root = ui::Container::Vertical({ menu, vimline }) | ui::CatchEvent([this](ui::Event ev) -> bool {
                         if (ev == ui::Event::CtrlC) {
-                            m_event_queue->push({ EVENT::QUIT, {} });
+                            m_event_queue->emplace_back(EVENT::QUIT, nullptr);
                             m_app.Exit();
                             return true;
                         }
@@ -397,7 +419,8 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Model &m, EventQueue event_queue) : pImpl(std::make_unique<Renderer::Impl>(m, event_queue)) {
+Renderer::Renderer(const Model &m, std::shared_ptr<EventQueue> event_queue)
+    : pImpl(std::make_unique<Renderer::Impl>(m, event_queue)) {
 }
 
 Renderer::~Renderer() = default;
@@ -405,6 +428,11 @@ Renderer::~Renderer() = default;
 auto Renderer::render() -> void {
     auto &impl{ this->pImpl };
     auto &model{ impl->m_model };
+
+    if (model.err.has_value()) {
+        impl->set_error(model.err.value());
+    }
+
     if (model.updated) {
         impl->update_menu();
     }
@@ -417,8 +445,9 @@ auto Renderer::render() -> void {
  *
  * 2 main components => menu + vimline
  *
- * menu     => [MenuEntry {EntryData}] (each entry has a EntryData state, so each entry can be seperately manipulated)
- * vimline  => Input (m_vimlne_buf, a common buffer shared by each state, works cuz only mode is ever active)
+ * menu     => [MenuEntry {EntryData}] (each entry has a EntryData state, so each entry can be seperately
+ * manipulated) vimline  => Input (m_vimlne_buf, a common buffer shared by each state, works cuz only mode is
+ * ever active)
  *
  * these are then wrapped with CatchEvent for input handling, the input_state_t is for multi-key stuff
  * the input handling is weird but simple enough for the scope

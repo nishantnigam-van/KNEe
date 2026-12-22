@@ -25,7 +25,6 @@ struct Data_Rename {
 };
 
 struct Data_Create_File {
-    std::filesystem::path parent_path; // i need this cause of queue events
     std::string name;
     bool is_directory;
 };

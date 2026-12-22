@@ -3,12 +3,11 @@
 
 #include <memory>
 
-#include "event_queue.hpp"
 #include "model.hpp"
 
 class Renderer {
   public:
-    Renderer(const Model &m, EventQueue event_queue);
+    Renderer(const Model &m, std::shared_ptr<EventQueue> event_queue);
     ~Renderer();
 
     Renderer(const Renderer &) = delete;

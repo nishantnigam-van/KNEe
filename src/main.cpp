@@ -1,11 +1,13 @@
 #include "input_manager.hpp"
 #include "renderer.hpp"
+#include <memory>
 
 auto main() -> int {
     Model model{};
+    std::shared_ptr<EventQueue> event_queue{ std::make_shared<EventQueue>() };
 
-    InputManager inp{ model };
-    Renderer rd{ model, inp.event_queue() };
+    InputManager inp{ model, event_queue };
+    Renderer rd{ model, event_queue };
 
     while (inp.handle()) {
         rd.render();
