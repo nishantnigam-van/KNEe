@@ -26,9 +26,8 @@ target_sources(knee
 
         ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/virtual_menu.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/renderer.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/input_manager.cpp
 
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/file_handler.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/input_manager.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/file_opener.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/filesystem_ops.cpp
 )

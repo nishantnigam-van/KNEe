@@ -1,5 +1,3 @@
-// nothing much the files will open on default open defined in the system // could include special as open in nvim and
-// other ....
 #include "file_opener.hpp"
 
 #include <cstdlib>

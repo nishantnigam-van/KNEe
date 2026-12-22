@@ -3,12 +3,11 @@
 
 #include <memory>
 
-#include "event_queue.hpp"
 #include "model.hpp"
 
 class InputManager {
   public:
-    InputManager(Model &m);
+    InputManager(Model &model, std::shared_ptr<EventQueue> event_queue);
     ~InputManager();
 
     InputManager(const InputManager &) = delete;
@@ -17,7 +16,7 @@ class InputManager {
     InputManager(InputManager &&) = delete;
     InputManager operator=(InputManager &&) = delete;
 
-    auto event_queue() noexcept -> EventQueue;
+    auto event_queue() noexcept -> std::shared_ptr<EventQueue>;
 
     auto handle() -> bool;
 
