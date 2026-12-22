@@ -65,19 +65,24 @@ struct Renderer::Impl {
 
         const auto &model = this->m_model;
         const auto files = model.files | std::views::transform([](const FileNode &f) { return f.path.filename(); });
+
         if (auto found = std::find(files.begin(), files.end(), m_vimline_buf); found != files.end()) {
             m_selected = found - files.begin();
             m_vimline_buf = std::format("Found {}", (*found).string());
         } else {
             m_vimline_buf = "Could not find the requested node";
         }
+
         _set_mode(Mode::NORMAL);
     }) };
 
     const ui::Component m_input_create{ _make_input([this]() -> void {
         m_event_queue->emplace(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
+
         m_vimline_buf.clear();
+
         m_selected = m_model.to_select;
+
         _set_mode(Mode::NORMAL);
     }) };
 
@@ -106,6 +111,7 @@ struct Renderer::Impl {
 
     auto update_menu() -> void {
         m_menu->DetachAllChildren();
+
         const auto &files = m_model.files;
         if (files.size() == 0) {
             // NOTE: Adding a focusable child to m_menu so that event handling
@@ -122,6 +128,7 @@ struct Renderer::Impl {
                 m_menu->Add(_get_entry(files[i], m_entry_data[i]));
             }
         }
+
         m_selected = m_model.to_select;
 
         m_app.RequestAnimationFrame();
@@ -218,15 +225,20 @@ struct Renderer::Impl {
 
             case Mode::SEARCH: {
                 m_vimline_buf.clear();
+
                 m_entry_data[m_selected].remain_focus = true;
                 prev_selection = m_selected;
+
                 _set_vimline(m_input_search, "SEARCH");
+
                 break;
             }
 
             case Mode::CREATE: {
                 m_vimline_buf.clear();
+
                 _set_vimline(m_input_create, "CREATE");
+
                 break;
             }
 
@@ -234,9 +246,12 @@ struct Renderer::Impl {
                 m_vimline_buf.clear();
                 m_vimline_buf = m_model.files[m_selected].path.filename().string();
                 m_cursor_position = INT_MAX;
+
                 m_entry_data[m_selected].remain_focus = true;
                 prev_selection = m_selected;
+
                 _set_vimline(m_input_rename, "RENAME");
+
                 break;
             }
         }
@@ -285,11 +300,9 @@ struct Renderer::Impl {
 
     auto _init_component() -> ui::Component {
         this->update_menu();
+
         _set_mode(Mode::NORMAL);
 
-        // TODO: when there are too many entries, it just lags the hell out so the
-        // plan is to add some form of virtualization thingy to only give ftxui the
-        // visible+extra entries so it doesn't lag the f out
         auto menu_layout = ui::Renderer(m_menu, [this]() {
             return ui::vbox({
                 window(ui::text(m_model.parent_path.string()) | ui::bold, m_menu->Render()),
@@ -382,8 +395,6 @@ struct Renderer::Impl {
 
         return root | ui::Modal(m_modal_comp, &m_modal_show);
     }
-
-    // TODO: A component to confirm the actions taken till now
 };
 
 Renderer::Renderer(const Model &m, EventQueue event_queue) : pImpl(std::make_unique<Renderer::Impl>(m, event_queue)) {
