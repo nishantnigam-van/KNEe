@@ -1,4 +1,5 @@
 #include "virtual_menu.hpp"
+#include <climits>
 #include <ftxui/ftxui.hpp>
 
 namespace ftxui {
@@ -13,27 +14,30 @@ class VirtualMenuWidget : public ComponentBase {
     }
 
     Element OnRender() override {
-        const int n = ChildCount();
+        const auto n{ std::clamp(static_cast<int>(ChildCount()), 0, INT_MAX) };
 
         *m_selected = std::clamp(*m_selected, 0, n - 1);
 
-        std::vector<Element> curr;
+        std::vector<Element> curr{};
         if (n > m_visible) {
-            const int padding = m_visible / 2;
+            const auto padding{ m_visible / 2 };
 
             // start (s) and end (e) are inclusive = [s, e]
             // e - s + 1 = v (must hold true for 'v' sized viewport
-            const int start{ std::clamp(*m_selected - padding, 0, n - m_visible) };
-            const int end = start + m_visible - 1;
+            const auto start{ std::clamp(*m_selected - padding, 0, n - m_visible) };
+            const auto end{ start + m_visible - 1 };
+
             curr.reserve(m_visible + 1);
+
             for (size_t i = start; i <= end; i++) {
                 const auto &entry = ChildAt(i);
                 curr.push_back(entry->Render());
             }
         } else {
             curr.reserve(n);
+
             for (size_t i = 0; i < n; i++) {
-                const auto &entry = ChildAt(i);
+                const auto &entry{ ChildAt(i) };
                 curr.push_back(entry->Render());
             }
         }
@@ -42,7 +46,9 @@ class VirtualMenuWidget : public ComponentBase {
     }
 
     bool OnEvent(Event ev) override {
-        const int n = ChildCount();
+        const auto n{ static_cast<int>(ChildCount()) };
+
+        if (n == 0) return false;
         if (ev == Event::j || ev == Event::ArrowDown || ev.mouse().button == Mouse::WheelDown) {
             *m_selected = std::clamp(*m_selected + 1, 0, n - 1);
             return true;
@@ -64,7 +70,10 @@ class VirtualMenuWidget : public ComponentBase {
     // We say an element has the focus if the chain of ActiveChild() from the
     // root component contains this object.
     Component ActiveChild() override {
-        return ChildAt(*m_selected);
+        if (ChildCount() == 0)
+            return nullptr;
+        else
+            return ChildAt(*m_selected);
     }
 
     bool Focusable() const override {
