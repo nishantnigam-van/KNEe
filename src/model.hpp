@@ -4,16 +4,17 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 #include "event.hpp"
 
 using EventQueue = std::deque<Event>;
 
-struct FileNode {
+struct FSNode {
     std::filesystem::path path;
-    bool is_directory = false;
-    std::uintmax_t size = 0;
+    bool is_directory{ false };
+    std::uintmax_t size{ 0 };
     std::string perms;
 };
 
@@ -33,10 +34,10 @@ struct Model {
     bool updated{ false };
 
     std::filesystem::path parent_path;
-    std::vector<FileNode> nodes;
+    std::vector<FSNode> nodes;
     int to_select{ 0 }; // only during re-modelling
 
-    std::optional<Error> err;
+    std::optional<Error> err{ std::nullopt };
 };
 
 #endif

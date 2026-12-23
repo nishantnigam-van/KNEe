@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <climits>
 #include <format>
-#include <ftxui/component/event.hpp>
 #include <memory>
 #include <ranges>
 
@@ -15,6 +14,11 @@ namespace ui = ftxui;
 
 namespace {
 
+const auto DIR_FG{ ui::Color::LightSkyBlue1 };
+const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
+const auto FOCUS_BG{ ui::Color::RGBA(15, 15, 15, 255) };
+const auto HIDDEN_FG{ ui::Color::GrayLight };
+
 enum class Mode : std::uint8_t {
     NORMAL,
     SEARCH,
@@ -23,12 +27,11 @@ enum class Mode : std::uint8_t {
 };
 
 struct EntryData {
+    ui::Color color;
+    std::string pfx;
+    std::string name;
     bool remain_focus;
 };
-
-const auto DIR_FG{ ui::Color::LightSkyBlue1 };
-const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
-const auto FOCUS_BG{ ui::Color::RGBA(05, 05, 05, 255) };
 
 } // namespace
 
@@ -64,37 +67,43 @@ struct Renderer::Impl {
     ui::Component m_vimline{ ui::Container::Horizontal({}, nullptr) };
 
     /* storing different input modes rather than recomputing */
-    const ui::Component m_input_search{ _make_input([this]() -> void {
-        // NOTE: Maybe fuzzy-find? and in backend?
+    const ui::Component m_input_search{
+        _make_input([this]() -> void {
+            // NOTE: Maybe fuzzy-find? and in backend?
 
-        const auto &model = this->m_model;
-        const auto files = model.nodes | std::views::transform([](const FileNode &f) { return f.path.filename(); });
+            const auto &model = this->m_model;
+            const auto nodes = model.nodes | std::views::transform([](const FSNode &f) { return f.path.filename(); });
 
-        if (auto found = std::find(files.begin(), files.end(), m_vimline_buf); found != files.end()) {
-            m_selected = found - files.begin();
-            m_vimline_out = ui::text(std::format("Found {}", (*found).string()));
-        } else {
-            m_vimline_out = ui::text("Could not find the requested node");
-        }
+            if (auto found = std::find(nodes.begin(), nodes.end(), m_vimline_buf); found != nodes.end()) {
+                m_selected = found - nodes.begin();
+                m_vimline_out = ui::text(std::format("Found {}", (*found).string()));
+            } else {
+                m_vimline_out = ui::text("Could not find the requested node");
+            }
 
-        _set_mode(Mode::NORMAL);
-    }) };
-
-    const ui::Component m_input_create{ _make_input([this]() -> void {
-        m_event_queue->emplace_back(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
-
-        m_selected = m_model.to_select;
-
-        _set_mode(Mode::NORMAL);
-    }) };
-
-    const ui::Component m_input_rename{ _make_input(
-        [this]() -> void {
-            m_event_queue->emplace_back(
-                EVENT::Rename, EVENT::Data_Rename{ .path = m_model.nodes[m_selected].path, .name = m_vimline_buf });
             _set_mode(Mode::NORMAL);
-        },
-        &m_cursor_position) };
+        }),
+    };
+
+    const ui::Component m_input_create{
+        _make_input([this]() -> void {
+            m_event_queue->emplace_back(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
+
+            _set_mode(Mode::NORMAL);
+        }),
+    };
+
+    const ui::Component m_input_rename{
+        _make_input(
+            [this]() -> void {
+                m_event_queue->emplace_back(EVENT::Rename, EVENT::Data_Rename{
+                                                               .path = m_model.nodes[m_selected].path,
+                                                               .name = m_vimline_buf,
+                                                           });
+                _set_mode(Mode::NORMAL);
+            },
+            &m_cursor_position),
+    };
 
     /* Modal related */
     ui::Component m_modal_comp{ ui::Container::Vertical({}) };
@@ -114,20 +123,20 @@ struct Renderer::Impl {
     auto update_menu() -> void {
         m_menu->DetachAllChildren();
 
-        const auto &files = m_model.nodes;
-        if (files.size() == 0) {
+        const auto &nodes = m_model.nodes;
+        if (nodes.size() == 0) {
             // NOTE: Adding a focusable child to m_menu so that event handling
             // doesn't bug out when there are no children
             m_menu->Add(ui::Renderer([](bool focused) { return ui::text("Nothing in here twin"); }));
         } else {
             m_entry_data.clear();
-            m_entry_data.reserve(files.size());
-            for (const auto &f : files) {
+            m_entry_data.reserve(nodes.size());
+            for (const auto &f : nodes) {
                 m_entry_data.push_back(_gen_entry_data(f));
             }
 
-            for (size_t i = 0; i < files.size(); i++) {
-                m_menu->Add(_get_entry(files[i], m_entry_data[i]));
+            for (size_t i = 0; i < m_entry_data.size(); i++) {
+                m_menu->Add(_get_entry(m_entry_data[i]));
             }
         }
 
@@ -160,41 +169,47 @@ struct Renderer::Impl {
     }
 
   private:
-    static auto _gen_entry_data(const FileNode &f) -> EntryData {
+    static auto _gen_entry_data(const FSNode &f) -> EntryData {
+        auto name = f.path.filename().string();
+        auto color = FILE_FG;
+        auto pfx{ f.perms };
+
+        if (f.is_directory) {
+            name += '/';
+            color = DIR_FG;
+        }
+
+        if (name.starts_with('.')) {
+            color = HIDDEN_FG;
+        }
+
         return EntryData{
+            .color = color,
+            .pfx = pfx,
+            .name = std::move(name),
             .remain_focus = false,
         };
     }
 
-    static auto _get_entry(const FileNode &f, const EntryData &ed) -> ui::Component {
-        const auto is_directory = f.is_directory;
-        return ui::MenuEntry(f.path.filename().string(),
-                             ui::MenuEntryOption{
-                                 .transform = [&ed, is_directory](ui::EntryState state) -> ui::Element {
-                                     char pfx{ '=' };
-                                     ui::Color color{ FILE_FG };
-                                     if (is_directory) {
-                                         pfx = '>';
-                                         color = DIR_FG;
-                                         state.label += '/';
-                                     }
+    static auto _get_entry(const EntryData &ed) -> ui::Component {
+        auto option = ui::MenuEntryOption{
+            .transform = [&ed](ui::EntryState state) -> ui::Element {
+                static const size_t BUF = 10;
 
-                                     std::string entry{};
-                                     entry.reserve(state.label.size() + 6);
-                                     ui::Element e;
-                                     if (state.focused || ed.remain_focus) {
-                                         std::format_to(std::back_inserter(entry), "{}>  {}", pfx, state.label);
-                                         e = ui::text(entry);
-                                         e = e | ui::bold | ui::bgcolor(FOCUS_BG);
-                                     } else {
-                                         std::format_to(std::back_inserter(entry), "{}  {}", pfx, state.label);
-                                         e = ui::text(entry);
-                                     }
-                                     e |= ui::color(color);
+                std::string entry{};
+                entry.reserve(ed.name.size() + ed.pfx.size() + BUF);
+                std::format_to(std::back_inserter(entry), "{}  {}", ed.pfx, ed.name);
 
-                                     return e;
-                                 },
-                             });
+                ui::Element e = ui::text(entry);
+                e |= ui::color(ed.color);
+                if (state.focused || ed.remain_focus) {
+                    e = e | ui::bold | ui::bgcolor(FOCUS_BG);
+                }
+
+                return e;
+            },
+        };
+        return ui::MenuEntry(option);
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
@@ -278,8 +293,35 @@ struct Renderer::Impl {
         }
     };
 
+    auto _help_modal() {
+        m_modal_comp->DetachAllChildren();
+
+        auto modal_layout = ui::Renderer([](bool focused) {
+            return ui::vbox({
+                       ui::text("?    help"),
+                       ui::text("J    move down to selected directory"),
+                       ui::text("K    move up to parent directory"),
+                       ui::text("d    delete the current selected node"),
+                       ui::text("o|O  delete the current selected node"),
+                       ui::text("r|R  delete the current selected node"),
+                   }) |
+                   ui::border;
+        });
+        auto modal = modal_layout | ui::CatchEvent([this](ui::Event ev) -> bool {
+                         if (ev == ui::Event::Escape || ev == ui::Event::q) {
+                             m_modal_show = false;
+                             return true;
+                         }
+                         return false;
+                     });
+
+        m_modal_comp->Add(modal);
+        m_modal_show = true;
+    }
+
     auto _confirm_modal(ui::Component rd, std::function<void(void)> yes, std::function<void(void)> no) -> void {
         m_modal_comp->DetachAllChildren();
+
         auto modal_layout = ui::Renderer(rd, [rd]() {
             return ui::vbox({
                        ui::text("Are you sure?") | ui::center,
@@ -306,6 +348,7 @@ struct Renderer::Impl {
                 }
                 return false;
             });
+
         m_modal_comp->Add(modal);
         m_modal_show = true;
     }
@@ -337,7 +380,11 @@ struct Renderer::Impl {
 
             switch (m_mode) {
                 case Mode::NORMAL:
+                    if (ev.is_character()) {
+                        auto ch = ev.character();
+                    }
                     if (ev == ui::Event::q || ev == ui::Event::Q) {
+                        ev.is_character();
                         m_event_queue->emplace_back(EVENT::QUIT, nullptr);
                         m_app.Exit();
                         return true;
@@ -350,16 +397,16 @@ struct Renderer::Impl {
                             inp.gg_count = 0;
                         }
                     } else if (ev == ui::Event::J) {
-                        const auto &files{ m_model.nodes };
-                        const auto &to_open{ files[m_selected].path };
+                        const auto &nodes{ m_model.nodes };
+                        const auto &to_open{ nodes[m_selected].path };
                         m_event_queue->emplace_back(EVENT::Open, EVENT::Data_OpenFolder{ .path = to_open });
                         return true;
                     } else if (ev == ui::Event::K) {
                         m_event_queue->emplace_back(EVENT::Open_Parent_Folder, nullptr);
                         return true;
-                    } else if (ev == ui::Event::x || ev == ui::Event::X) {
-                        const auto &files{ m_model.nodes };
-                        const auto &to_delete{ files[m_selected].path };
+                    } else if (ev == ui::Event::d) {
+                        const auto &nodes{ m_model.nodes };
+                        const auto &to_delete{ nodes[m_selected].path };
                         const auto delete_modal = _delete_modal(to_delete);
                         _confirm_modal(
                             delete_modal,
@@ -377,7 +424,11 @@ struct Renderer::Impl {
                     } else if (ev == ui::Event::r || ev == ui::Event::R) {
                         _set_mode(Mode::RENAME);
                         return true;
+                    } else if (ev == ui::Event::Character("?")) {
+                        _help_modal();
+                        return true;
                     }
+
                 default:
                     return false;
             }
@@ -453,4 +504,5 @@ auto Renderer::render() -> void {
  * the input handling is weird but simple enough for the scope
  *
  * modal    => confirm_modal
- * */
+ *
+ */

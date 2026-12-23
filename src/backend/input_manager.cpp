@@ -1,8 +1,9 @@
 #include "input_manager.hpp"
 
+#include <memory>
+
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
-#include <memory>
 
 namespace fs = std::filesystem;
 
@@ -24,8 +25,8 @@ std::string reading_perms(std::filesystem::perms p) {
     return Perm;
 }
 
-void sort_files(std::vector<FileNode> &files) {
-    std::sort(files.begin(), files.end(), [](FileNode x, FileNode y) -> int {
+void sort_files(std::vector<FSNode> &files) {
+    std::sort(files.begin(), files.end(), [](FSNode x, FSNode y) -> int {
         if (x.is_directory && y.is_directory) {
             return x.path < y.path;
         } else if (x.is_directory) {
@@ -126,7 +127,7 @@ struct InputManager::Impl {
                     return false;
                 }
                 case EVENT::Open: {
-                    action_open_folder(event);
+                    action_open(event);
                     break;
                 }
                 case EVENT::Open_Parent_Folder: {
@@ -141,14 +142,16 @@ struct InputManager::Impl {
                 }
                 case EVENT::Rename: {
                     const auto &data = get<EVENT::Data_Rename>(event.data);
-                    action_rename(data.path, data.path.parent_path(), data.name);
+                    action_rename(data.path, data.path.parent_path() / data.name);
                     update_model(m_model.parent_path);
+                    m_model.to_select = get_selection(m_model, m_model.parent_path / data.name);
                     break;
                 }
                 case EVENT::Create_File: {
                     const auto &data = get<EVENT::Data_Create_File>(event.data);
                     action_create_file(m_model.parent_path, data.name, data.is_directory);
                     update_model(m_model.parent_path);
+                    m_model.to_select = get_selection(m_model, m_model.parent_path / data.name);
                     break;
                 }
                 case EVENT::Execute: {
@@ -191,7 +194,7 @@ struct InputManager::Impl {
             std::uintmax_t size = is_directory ? 0 : entry.file_size();
             std::string perms_str = reading_perms(entry.status().permissions());
 
-            m_model.nodes.emplace_back(FileNode{ entry.path(), is_directory, size, std::move(perms_str) });
+            m_model.nodes.emplace_back(FSNode{ entry.path(), is_directory, size, std::move(perms_str) });
         }
         sort_files(m_model.nodes);
 
@@ -200,7 +203,7 @@ struct InputManager::Impl {
         return true;
     }
 
-    void action_open_folder(const Event &event) {
+    void action_open(const Event &event) {
         const auto &data = std::get<EVENT::Data_OpenFolder>(event.data);
         const auto &path = data.path; // in the struct its in variable named path
 
@@ -259,7 +262,7 @@ struct InputManager::Impl {
                             }
                             case EVENT::Rename: {
                                 const auto &data = get<EVENT::Data_Rename>(m_event_queue->front().data);
-                                action_rename(data.path, data.path.parent_path(), data.name);
+                                action_rename(data.path, data.path.parent_path() / data.name);
                                 break;
                             }
                             case EVENT::Create_File: {

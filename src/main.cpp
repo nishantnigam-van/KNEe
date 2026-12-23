@@ -1,6 +1,7 @@
+#include <memory>
+
 #include "input_manager.hpp"
 #include "renderer.hpp"
-#include <memory>
 
 auto main() -> int {
     Model model{};
