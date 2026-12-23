@@ -13,11 +13,8 @@ void action_delete_file(const fs::path &path) {
     }
 }
 
-void action_rename(const fs::path &path,
-                   const fs::path &parent_path,
-                   std::string name) { // recive parent_path (not path)
-
-    fs::rename(path, parent_path / name);
+void action_rename(const fs::path &old_path, const fs::path &new_path) {
+    fs::rename(old_path, new_path);
 }
 
 void action_create_file(const fs::path &parent_path, std::string name, bool is_directory) {

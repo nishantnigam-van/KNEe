@@ -16,8 +16,6 @@ class InputManager {
     InputManager(InputManager &&) = delete;
     InputManager operator=(InputManager &&) = delete;
 
-    auto event_queue() noexcept -> std::shared_ptr<EventQueue>;
-
     auto handle() -> bool;
 
   private:
