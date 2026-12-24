@@ -5,7 +5,7 @@
 
 #include <string>
 
-void action_delete_file(const std::filesystem::path &path);
+void action_delete(const std::filesystem::path &path);
 void action_rename(const std::filesystem::path &path, const std::filesystem::path &parent_path);
 void action_create_file(const std::filesystem::path &parent_path, std::string name, bool is_directory);
 

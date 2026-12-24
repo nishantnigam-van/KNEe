@@ -1,7 +1,9 @@
 #include "input_manager.hpp"
 
 #include <memory>
+#include <optional>
 
+#include "event.hpp"
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
 
@@ -25,8 +27,8 @@ std::string reading_perms(std::filesystem::perms p) {
     return Perm;
 }
 
-void sort_files(std::vector<FSNode> &files) {
-    std::sort(files.begin(), files.end(), [](FSNode x, FSNode y) -> int {
+void sort_files(std::vector<FSNode> &nodes) {
+    std::sort(nodes.begin(), nodes.end(), [](FSNode x, FSNode y) -> int {
         if (x.is_directory && y.is_directory) {
             return x.path < y.path;
         } else if (x.is_directory) {
@@ -40,10 +42,9 @@ void sort_files(std::vector<FSNode> &files) {
 }
 
 // TODO: currently returns 0 if nothing else
-int get_selection(const Model &model, fs::path path) {
-    const auto &files = model.nodes;
-    for (size_t i = 0; i < files.size(); i++) {
-        if (files[i].path == path) {
+int get_selection(std::vector<FSNode> &nodes, fs::path path) {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        if (nodes[i].path == path) {
             return i;
         }
     }
@@ -108,10 +109,8 @@ struct InputManager::Impl {
     }
 
     auto reset_defaults() noexcept -> void {
-        if (m_model.updated) {
-            m_model.updated = false;
-        }
-
+        m_model.updated = false;
+        m_model.err = std::nullopt;
         m_model.to_select = 0;
     }
 
@@ -121,53 +120,49 @@ struct InputManager::Impl {
         m_model.err = std::nullopt;
         auto event = m_event_queue->front();
         m_event_queue->pop_front();
-        try {
-            switch (event.ev) {
-                case EVENT::QUIT: {
-                    return false;
-                }
-                case EVENT::Open: {
-                    action_open(event);
-                    break;
-                }
-                case EVENT::Open_Parent_Folder: {
-                    action_open_parent_folder(event);
-                    break;
-                }
-                case EVENT::Delete: {
-                    const auto &data = get<EVENT::Data_Delete>(event.data);
-                    action_delete_file(data.path);
-                    update_model(m_model.parent_path);
-                    break;
-                }
-                case EVENT::Rename: {
-                    const auto &data = get<EVENT::Data_Rename>(event.data);
-                    action_rename(data.path, data.path.parent_path() / data.name);
-                    update_model(m_model.parent_path);
-                    m_model.to_select = get_selection(m_model, m_model.parent_path / data.name);
-                    break;
-                }
-                case EVENT::Create_File: {
-                    const auto &data = get<EVENT::Data_Create_File>(event.data);
-                    action_create_file(m_model.parent_path, data.name, data.is_directory);
-                    update_model(m_model.parent_path);
-                    m_model.to_select = get_selection(m_model, m_model.parent_path / data.name);
-                    break;
-                }
-                case EVENT::Execute: {
-                    // TODO: after fixing remove the comment
-                    /*
-                        handle_execution(get<EVENT::Data_Execute>(event.data));
-                    */
-                    break;
-                }
+        switch (event.ev) {
+            case EVENT::Quit: {
+                return false;
             }
-        } catch (const std::exception &e) {
-            m_model.err = {
-                Error::FATAL,
-                e.what(),
-                -1,
-            };
+            case EVENT::Open: {
+                action_open(event);
+                break;
+            }
+            case EVENT::OpenFolder: {
+                action_open_folder(event);
+                break;
+            }
+            case EVENT::OpenParent: {
+                action_open_parent_folder(event);
+                break;
+            }
+            case EVENT::Delete: {
+                const auto &data = get<EVENT::Data_Delete>(event.data);
+                action_delete(data.path);
+                update_model(m_model.cwd);
+                break;
+            }
+            case EVENT::Rename: {
+                const auto &data = get<EVENT::Data_Rename>(event.data);
+                action_rename(data.path, data.path.parent_path() / data.name);
+                update_model(m_model.cwd);
+                m_model.to_select = get_selection(m_model.nodes, m_model.cwd / data.name);
+                break;
+            }
+            case EVENT::Create: {
+                const auto &data = get<EVENT::Data_Create>(event.data);
+                action_create_file(m_model.cwd, data.name, data.is_directory);
+                update_model(m_model.cwd);
+                m_model.to_select = get_selection(m_model.nodes, m_model.cwd / data.name);
+                break;
+            }
+            case EVENT::Execute: {
+                // TODO: after fixing remove the comment
+                /*
+                    handle_execution(get<EVENT::Data_Execute>(event.data));
+                */
+                break;
+            }
         }
 
         return true;
@@ -186,7 +181,7 @@ struct InputManager::Impl {
             return false;
         }
 
-        m_model.parent_path = path;
+        m_model.cwd = path;
 
         m_model.nodes.clear();
         for (const auto &entry : opened_dir) {
@@ -204,46 +199,53 @@ struct InputManager::Impl {
     }
 
     void action_open(const Event &event) {
-        const auto &data = std::get<EVENT::Data_OpenFolder>(event.data);
+        const auto &data = std::get<EVENT::Data_Open>(event.data);
         const auto &path = data.path; // in the struct its in variable named path
 
-        std::error_code ec;
-        bool is_dir = fs::is_directory(path, ec);
-        if (ec) {
+        if (!open_node(path)) {
             m_model.err = {
                 Error::WARNING,
-                "Cannot access path: " + ec.message(),
-                ec.value(),
+                "Execution of the node failed",
+                -1,
+            }; // TODO: might think some better way to solve this! // like take the error from openfile
+        }
+    }
+
+    void action_open_folder(const Event &event) {
+        const auto data{ std::get<EVENT::Data_Open>(event.data) };
+        const auto &path{ data.path };
+
+        if (!fs::is_directory(path)) {
+            m_model.err = {
+                Error::WARNING,
+                "Not a directory",
+                -1,
             };
             return;
         }
 
-        if (is_dir) {
-            if (update_model(path)) {
-                m_model.to_select = 0;
-            }
-        } else {
-            // handle opening a file
-            if (!openfile(path)) {
-                m_model.err = {
-                    Error::WARNING,
-                    "Couldn't open the file!",
-                    -1,
-                }; // TODO: might think some better way to solve this! // like take the error from openfile
-            }
-        }
+        update_model(path);
     }
 
-    void action_open_parent_folder(const Event &event) {
-        const fs::path parent = m_model.parent_path;
-        const fs::path grandparent = parent.parent_path();
+    void action_open_parent_folder(const Event &_) {
+        const auto cwd = m_model.cwd;
+        const auto &parent{ cwd.parent_path() };
 
-        if (grandparent == parent) { // saves some complexity when at root folder
+        if (parent == cwd) {
             return;
         }
 
-        if (update_model(grandparent)) {
-            m_model.to_select = get_selection(m_model, parent);
+        if (!fs::is_directory(parent)) {
+            m_model.err = {
+                Error::WARNING,
+                "Not a directory",
+                -1,
+            };
+            return;
+        }
+
+        if (update_model(parent)) {
+            m_model.to_select = get_selection(m_model.nodes, cwd);
         }
     }
 
@@ -257,7 +259,7 @@ struct InputManager::Impl {
                         switch (data_type) {
                             case EVENT::Delete: {
                                 const auto &data = get<EVENT::Data_Delete>(m_event_queue->front().data);
-                                action_delete_file(data.path);
+                                action_delete(data.path);
                                 break;
                             }
                             case EVENT::Rename: {
@@ -265,8 +267,8 @@ struct InputManager::Impl {
                                 action_rename(data.path, data.path.parent_path() / data.name);
                                 break;
                             }
-                            case EVENT::Create_File: {
-                                const auto &data = get<EVENT::Data_Create_File>(m_event_queue->front().data);
+                            case EVENT::Create: {
+                                const auto &data = get<EVENT::Data_Create>(m_event_queue->front().data);
                                 // removed parent_path from data
                                 // action_create_file(data.parent_path, data.name, data.is_directory);
                                 break;
@@ -288,7 +290,7 @@ struct InputManager::Impl {
                         break;
                     }
                 }
-                update_model(m_model.parent_path);
+                update_model(m_model.cwd);
                 break;
             case EVENT::Data_Execute::UNDO:
                 if (!m_event_queue->empty()) m_event_queue->pop_back();

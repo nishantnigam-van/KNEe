@@ -7,7 +7,7 @@
 
 namespace fs = std::filesystem;
 
-void action_delete_file(const fs::path &path) {
+void action_delete(const fs::path &path) {
     if (fs::remove_all(path) == 0) { // this one return uintmax_t that is the number of files deleted
         throw std::runtime_error("1_ File or folder doesnt exists"); // 1_ means continuable error
     }
