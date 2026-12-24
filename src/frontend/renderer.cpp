@@ -141,6 +141,7 @@ struct Renderer::Impl {
                         set_error(res.error());
                     }
                 })();
+
                 break;
             }
             case Response::Update: {
@@ -150,12 +151,14 @@ struct Renderer::Impl {
                 m_selected = data.to_select;
 
                 m_app.RequestAnimationFrame();
+
                 break;
             }
             case Response::Err: {
                 auto data = std::get<Error>(ev.data);
 
                 set_error(data);
+
                 break;
             }
             }

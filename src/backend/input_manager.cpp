@@ -101,9 +101,9 @@ struct InputManager::Impl {
         const fs::path current_path = fs::current_path(ec);
         if (ec) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                           .level = Error::FATAL,
-                                                           .msg = "Failed to get current directory: " + ec.message(),
-                                                       });
+                                                          .level = Error::FATAL,
+                                                          .msg = "Failed to get current directory: " + ec.message(),
+                                                      });
             return;
         }
 
@@ -133,8 +133,12 @@ struct InputManager::Impl {
         }
         case Request::Delete: {
             const auto &data = get<Request::DataDelete>(ac.data);
+
             action_delete(data.path);
             update_model(m_model.cwd);
+
+            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
+
             break;
         }
         case Request::Rename: {
@@ -144,9 +148,9 @@ struct InputManager::Impl {
             update_model(m_model.cwd);
 
             m_resp_queue->emplace_back(Response::Update,
-                                        Response::DataUpdate{
-                                            .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
-                                        });
+                                       Response::DataUpdate{
+                                           .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
+                                       });
 
             break;
         }
@@ -157,9 +161,9 @@ struct InputManager::Impl {
             update_model(m_model.cwd);
 
             m_resp_queue->emplace_back(Response::Update,
-                                        Response::DataUpdate{
-                                            .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
-                                        });
+                                       Response::DataUpdate{
+                                           .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
+                                       });
 
             break;
         }
@@ -181,9 +185,9 @@ struct InputManager::Impl {
         fs::directory_iterator opened_dir(path, ec);
         if (ec) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                           .level = Error::WARNING,
-                                                           .msg = "Cannot open directory: " + ec.message(),
-                                                       });
+                                                          .level = Error::WARNING,
+                                                          .msg = "Cannot open directory: " + ec.message(),
+                                                      });
 
             return false;
         }
@@ -228,9 +232,9 @@ struct InputManager::Impl {
 
         if (!fs::is_directory(path)) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                           .level = Error::WARNING,
-                                                           .msg = "Not a directory",
-                                                       });
+                                                          .level = Error::WARNING,
+                                                          .msg = "Not a directory",
+                                                      });
 
             return;
         }
@@ -249,15 +253,15 @@ struct InputManager::Impl {
 
         if (!fs::is_directory(parent)) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                           .level = Error::WARNING,
-                                                           .msg = "Not a directory",
-                                                       });
+                                                          .level = Error::WARNING,
+                                                          .msg = "Not a directory",
+                                                      });
             return;
         }
 
         if (update_model(parent)) {
             m_resp_queue->emplace_back(Response::Update,
-                                        Response::DataUpdate{ .to_select = get_selection(m_model.nodes, cwd) });
+                                       Response::DataUpdate{ .to_select = get_selection(m_model.nodes, cwd) });
         }
     }
 };
