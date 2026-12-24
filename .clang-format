@@ -39,7 +39,7 @@ SpaceAfterCStyleCast: false
 AlignConsecutiveDeclarations: false
 
 # === Switch / case ===
-IndentCaseLabels: true
+IndentCaseLabels: false
 
 # === Alignment (keep minimal) ===
 AlignOperands: true
