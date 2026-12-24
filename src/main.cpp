@@ -5,10 +5,11 @@
 
 auto main() -> int {
     Model model{};
-    std::shared_ptr<EventQueue> event_queue{ std::make_shared<EventQueue>() };
+    auto resp_queue{ std::make_shared<ResponseQueue>() };
+    auto req_queue{ std::make_shared<RequestQueue>() };
 
-    InputManager inp{ model, event_queue };
-    Renderer rd{ model, event_queue };
+    InputManager inp{ model, req_queue, resp_queue };
+    Renderer rd{ model, req_queue, resp_queue };
 
     while (inp.handle()) {
         rd.render();

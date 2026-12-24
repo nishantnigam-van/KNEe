@@ -7,7 +7,6 @@
 #include <memory>
 #include <ranges>
 
-#include "event.hpp"
 #include "virtual_menu.hpp"
 
 namespace ui = ftxui;
@@ -38,7 +37,8 @@ struct EntryData {
 struct Renderer::Impl {
   public:
     const Model &m_model;
-    std::shared_ptr<EventQueue> m_event_queue;
+    std::shared_ptr<RequestQueue> m_req_queue;
+    std::shared_ptr<ResponseQueue> m_resp_queue;
 
   private:
     Mode m_mode{ Mode::NORMAL };
@@ -51,7 +51,7 @@ struct Renderer::Impl {
 
     // this is only a container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
-    ui::Component m_menu{ ui::VirtualMenu(&m_selected, 20) };
+    ui::Component m_menu{ ui::VirtualMenu(&m_selected, 25) };
     // ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
 
     // Every vimline input component shares this buffer. This only works because
@@ -87,7 +87,7 @@ struct Renderer::Impl {
 
     const ui::Component m_input_create{
         _make_input([this]() -> void {
-            m_event_queue->emplace_back(EVENT::Create, EVENT::Data_Create{ .name = m_vimline_buf });
+            m_req_queue->emplace_back(Request::Create, Request::DataCreate{ .name = m_vimline_buf });
 
             _set_mode(Mode::NORMAL);
         }),
@@ -96,7 +96,7 @@ struct Renderer::Impl {
     const ui::Component m_input_rename{
         _make_input(
             [this]() -> void {
-                m_event_queue->emplace_back(EVENT::Rename, EVENT::Data_Rename{
+                m_req_queue->emplace_back(Request::Rename, Request::DataRename{
                                                                .path = m_model.nodes[m_selected].path,
                                                                .name = m_vimline_buf,
                                                            });
@@ -116,11 +116,53 @@ struct Renderer::Impl {
     ui::Loop m_loop{ &m_app, _init_component() };
 
   public:
-    Impl(const Model &model, std::shared_ptr<EventQueue> event_queue) : m_model(model), m_event_queue(event_queue) {
+    Impl(const Model &model, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
+        : m_model(model),
+          m_req_queue(req_queue),
+          m_resp_queue(resp_queue) {
         m_app.ForceHandleCtrlC(false);
     }
 
-    auto update() -> void {
+    auto handle() -> void {
+        while (!m_resp_queue->empty()) {
+            auto ev = m_resp_queue->front();
+            m_resp_queue->pop_front();
+
+            switch (ev.ev) {
+            case Response::RestoreIO: {
+                auto data = std::get<Response::DataRestoreIO>(ev.data);
+
+                if (auto res = data.before(); !res.has_value()) {
+                    set_error(res.error());
+                }
+
+                m_app.WithRestoredIO([this, after = std::move(data.after)]() {
+                    if (auto res = after(); !res.has_value()) {
+                        set_error(res.error());
+                    }
+                })();
+                break;
+            }
+            case Response::Update: {
+                auto data = std::get<Response::DataUpdate>(ev.data);
+
+                update_frame();
+                m_selected = data.to_select;
+
+                m_app.RequestAnimationFrame();
+                break;
+            }
+            case Response::Err: {
+                auto data = std::get<Error>(ev.data);
+
+                set_error(data);
+                break;
+            }
+            }
+        }
+    }
+
+    auto update_frame() -> void {
         m_menu->DetachAllChildren();
         const auto &nodes = m_model.nodes;
         if (nodes.size() == 0) {
@@ -138,30 +180,35 @@ struct Renderer::Impl {
                 m_menu->Add(_get_entry(m_entry_data[i]));
             }
         }
-        m_selected = m_model.to_select;
 
         m_vimline_out = ui::text("");
-
-        m_app.RequestAnimationFrame();
     }
 
     auto set_error(Error err) -> void {
         switch (err.level) {
-            case Error::CONTINUE: {
-                // TODO: will change, hopefully
-                m_vimline_out = ui::text(std::format("[Continue?] {}", err.msg));
-                break;
-            }
-            case Error::WARNING: {
-                m_vimline_out = ui::text(std::format("[WARN] {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
-                break;
-            }
-            case Error::FATAL: {
-                // TODO:
-                break;
-            }
+        case Error::CONTINUE: {
+            // TODO: will change, hopefully
+            m_vimline_out = ui::text(std::format("[Continue?]: {}", err.msg));
+            break;
+        }
+        case Error::WARNING: {
+            m_vimline_out = ui::text(std::format("[WARN]: {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
+            break;
+        }
+        case Error::FATAL: {
+            // TODO:
+            break;
+        }
         }
         m_app.RequestAnimationFrame();
+    }
+
+    auto run() -> void {
+        m_loop.Run();
+    }
+
+    auto run_once() -> void {
+        m_loop.RunOnce();
     }
 
     auto run_once_block() -> void {
@@ -244,52 +291,52 @@ struct Renderer::Impl {
         m_mode = m;
         m_vimline->DetachAllChildren();
         switch (m_mode) {
-            case Mode::NORMAL: {
-                m_entry_data[prev_selection].remain_focus = false;
-                m_vimline->Add(ui::Renderer([this]() {
-                    return ui::hbox({
-                               m_vimline_out | ui::flex,
-                               ui::filler(),
-                               ui::separator(),
-                               ui::text("NORMAL"),
-                           }) |
-                           ui::xflex;
-                }));
-                m_menu->TakeFocus();
-                break;
-            }
+        case Mode::NORMAL: {
+            m_entry_data[prev_selection].remain_focus = false;
+            m_vimline->Add(ui::Renderer([this]() {
+                return ui::hbox({
+                           m_vimline_out | ui::flex,
+                           ui::filler(),
+                           ui::separator(),
+                           ui::text("NORMAL"),
+                       }) |
+                       ui::xflex;
+            }));
+            m_menu->TakeFocus();
+            break;
+        }
 
-            case Mode::SEARCH: {
-                m_vimline_buf.clear();
+        case Mode::SEARCH: {
+            m_vimline_buf.clear();
 
-                m_entry_data[m_selected].remain_focus = true;
-                prev_selection = m_selected;
+            m_entry_data[m_selected].remain_focus = true;
+            prev_selection = m_selected;
 
-                _set_vimline(m_input_search, "SEARCH");
+            _set_vimline(m_input_search, "SEARCH");
 
-                break;
-            }
+            break;
+        }
 
-            case Mode::CREATE: {
-                m_vimline_buf.clear();
+        case Mode::CREATE: {
+            m_vimline_buf.clear();
 
-                _set_vimline(m_input_create, "CREATE");
+            _set_vimline(m_input_create, "CREATE");
 
-                break;
-            }
+            break;
+        }
 
-            case Mode::RENAME: {
-                m_vimline_buf.clear();
-                m_vimline_buf = m_model.nodes[m_selected].path.filename().string();
-                m_cursor_position = INT_MAX;
+        case Mode::RENAME: {
+            m_vimline_buf.clear();
+            m_vimline_buf = m_model.nodes[m_selected].path.filename().string();
+            m_cursor_position = INT_MAX;
 
-                m_entry_data[m_selected].remain_focus = true;
-                prev_selection = m_selected;
+            m_entry_data[m_selected].remain_focus = true;
+            prev_selection = m_selected;
 
-                _set_vimline(m_input_rename, "RENAME");
+            _set_vimline(m_input_rename, "RENAME");
 
-                break;
-            }
+            break;
+        }
         }
     };
 
@@ -364,7 +411,7 @@ struct Renderer::Impl {
     }
 
     auto _init_component() -> ui::Component {
-        this->update();
+        this->update_frame();
 
         _set_mode(Mode::NORMAL);
 
@@ -380,67 +427,67 @@ struct Renderer::Impl {
             static input_state_t inp{};
 
             switch (m_mode) {
-                case Mode::NORMAL:
-                    if (ev == ui::Event::q || ev == ui::Event::Q) {
-                        m_event_queue->emplace_back(EVENT::Quit, nullptr);
-                        m_app.Exit();
+            case Mode::NORMAL:
+                if (ev == ui::Event::q || ev == ui::Event::Q) {
+                    m_req_queue->emplace_back(Request::Quit, nullptr);
+                    m_app.Exit();
 
-                        return true;
-                    } else if (ev == ui::Event::G) {
-                        m_selected = INT_MAX;
-                    } else if (ev == ui::Event::g) {
-                        inp.gg_count++;
-                        if (inp.gg_count == 2) {
-                            m_selected = 0;
-                            inp.gg_count = 0;
-                        }
-                    } else if (ev == ui::Event::J) {
-                        const auto &nodes{ m_model.nodes };
-                        const auto &to_open{ nodes[m_selected].path };
-
-                        auto data = EVENT::Data_Open{ .path = to_open };
-                        m_event_queue->emplace_back(EVENT::OpenFolder, std::move(data));
-
-                        return true;
-                    } else if (ev == ui::Event::K) {
-                        m_event_queue->emplace_back(EVENT::OpenParent, nullptr);
-
-                        return true;
-                    } else if (ev == ui::Event::Return) {
-                        const auto &nodes{ m_model.nodes };
-                        const auto &to_open{ nodes[m_selected].path };
-
-                        auto data = EVENT::Data_Open{ .path = to_open };
-                        m_event_queue->emplace_back(EVENT::Open, std::move(data));
-
-                        return true;
-                    } else if (ev == ui::Event::d) {
-                        const auto &nodes{ m_model.nodes };
-                        const auto &to_delete{ nodes[m_selected].path };
-                        const auto delete_modal = _delete_modal(to_delete);
-
-                        auto data = EVENT::Data_Delete{ .path = to_delete };
-                        auto yes = [this, data]() { m_event_queue->emplace_back(EVENT::Delete, data); };
-                        auto no = [] {};
-                        _confirm_modal(delete_modal, std::move(yes), std::move(no));
-
-                        return true;
-                    } else if (ev == ui::Event::Character('/')) {
-                        _set_mode(Mode::SEARCH);
-                        return true;
-                    } else if (ev == ui::Event::o || ev == ui::Event::O) {
-                        _set_mode(Mode::CREATE);
-                        return true;
-                    } else if (ev == ui::Event::r || ev == ui::Event::R) {
-                        _set_mode(Mode::RENAME);
-                        return true;
-                    } else if (ev == ui::Event::Character("?")) {
-                        _help_modal();
-                        return true;
+                    return true;
+                } else if (ev == ui::Event::G) {
+                    m_selected = INT_MAX;
+                } else if (ev == ui::Event::g) {
+                    inp.gg_count++;
+                    if (inp.gg_count == 2) {
+                        m_selected = 0;
+                        inp.gg_count = 0;
                     }
+                } else if (ev == ui::Event::J) {
+                    const auto &nodes{ m_model.nodes };
+                    const auto &to_open{ nodes[m_selected].path };
 
-                default:
-                    return false;
+                    auto data = Request::DataOpen{ .path = to_open };
+                    m_req_queue->emplace_back(Request::OpenFolder, std::move(data));
+
+                    return true;
+                } else if (ev == ui::Event::K) {
+                    m_req_queue->emplace_back(Request::OpenParent, nullptr);
+
+                    return true;
+                } else if (ev == ui::Event::Return) {
+                    const auto &nodes{ m_model.nodes };
+                    const auto &to_open{ nodes[m_selected].path };
+
+                    auto data = Request::DataOpen{ .path = to_open };
+                    m_req_queue->emplace_back(Request::Open, std::move(data));
+
+                    return true;
+                } else if (ev == ui::Event::d) {
+                    const auto &nodes{ m_model.nodes };
+                    const auto &to_delete{ nodes[m_selected].path };
+                    const auto delete_modal = _delete_modal(to_delete);
+
+                    auto data = Request::DataDelete{ .path = to_delete };
+                    auto yes = [this, data]() { m_req_queue->emplace_back(Request::Delete, data); };
+                    auto no = [] {};
+                    _confirm_modal(delete_modal, std::move(yes), std::move(no));
+
+                    return true;
+                } else if (ev == ui::Event::Character('/')) {
+                    _set_mode(Mode::SEARCH);
+                    return true;
+                } else if (ev == ui::Event::o || ev == ui::Event::O) {
+                    _set_mode(Mode::CREATE);
+                    return true;
+                } else if (ev == ui::Event::r || ev == ui::Event::R) {
+                    _set_mode(Mode::RENAME);
+                    return true;
+                } else if (ev == ui::Event::Character("?")) {
+                    _help_modal();
+                    return true;
+                }
+
+            default:
+                return false;
             }
 
             return false;
@@ -459,9 +506,9 @@ struct Renderer::Impl {
                 return true;
             }
             switch (m_mode) {
-                // TODO: stuff
-                default: {
-                }
+            // TODO: stuff
+            default: {
+            }
             }
 
             return false;
@@ -469,7 +516,7 @@ struct Renderer::Impl {
 
         auto root = ui::Container::Vertical({ menu, vimline }) | ui::CatchEvent([this](ui::Event ev) -> bool {
                         if (ev == ui::Event::CtrlC) {
-                            m_event_queue->emplace_back(EVENT::Quit, nullptr);
+                            m_req_queue->emplace_back(Request::Quit, nullptr);
                             m_app.Exit();
                             return true;
                         }
@@ -480,23 +527,16 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Model &m, std::shared_ptr<EventQueue> event_queue)
-    : pImpl(std::make_unique<Renderer::Impl>(m, event_queue)) {
+Renderer::Renderer(const Model &m, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
+    : pImpl(std::make_unique<Renderer::Impl>(m, req_queue, resp_queue)) {
 }
 
 Renderer::~Renderer() = default;
 
 auto Renderer::render() -> void {
     auto &impl{ this->pImpl };
-    auto &model{ impl->m_model };
 
-    if (model.err.has_value()) {
-        impl->set_error(model.err.value());
-    }
-
-    if (model.updated) {
-        impl->update();
-    }
+    impl->handle();
     impl->run_once_block();
 }
 
