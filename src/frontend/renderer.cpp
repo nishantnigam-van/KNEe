@@ -125,12 +125,12 @@ struct Renderer::Impl {
 
     auto handle() -> void {
         while (!m_resp_queue->empty()) {
-            auto ev = m_resp_queue->front();
+            auto resp = m_resp_queue->front();
             m_resp_queue->pop_front();
 
-            switch (ev.ev) {
+            switch (resp.ev) {
             case Response::RestoreIO: {
-                auto data = std::get<Response::DataRestoreIO>(ev.data);
+                auto data = std::get<Response::DataRestoreIO>(resp.data);
 
                 if (auto res = data.before(); !res.has_value()) {
                     set_error(res.error());
@@ -145,7 +145,7 @@ struct Renderer::Impl {
                 break;
             }
             case Response::Update: {
-                auto data = std::get<Response::DataUpdate>(ev.data);
+                auto data = std::get<Response::DataUpdate>(resp.data);
 
                 update_frame();
                 m_selected = data.to_select;
@@ -155,7 +155,7 @@ struct Renderer::Impl {
                 break;
             }
             case Response::Err: {
-                auto data = std::get<Error>(ev.data);
+                auto data = std::get<Error>(resp.data);
 
                 set_error(data);
 

@@ -113,26 +113,26 @@ struct InputManager::Impl {
     auto handle() -> bool {
         if (m_req_queue->empty()) return true;
 
-        auto ac = m_req_queue->front();
+        auto req = m_req_queue->front();
         m_req_queue->pop_front();
-        switch (ac.ac) {
+        switch (req.ac) {
         case Request::Quit: {
             return false;
         }
         case Request::Open: {
-            action_open(ac);
+            action_open(req);
             break;
         }
         case Request::OpenFolder: {
-            action_open_folder(ac);
+            action_open_folder(req);
             break;
         }
         case Request::OpenParent: {
-            action_open_parent_folder(ac);
+            action_open_parent_folder(req);
             break;
         }
         case Request::Delete: {
-            const auto &data = get<Request::DataDelete>(ac.data);
+            const auto &data = get<Request::DataDelete>(req.data);
 
             action_delete(data.path);
             update_model(m_model.cwd);
@@ -142,7 +142,7 @@ struct InputManager::Impl {
             break;
         }
         case Request::Rename: {
-            const auto &data = get<Request::DataRename>(ac.data);
+            const auto &data = get<Request::DataRename>(req.data);
 
             action_rename(data.path, data.path.parent_path() / data.name);
             update_model(m_model.cwd);
@@ -155,7 +155,7 @@ struct InputManager::Impl {
             break;
         }
         case Request::Create: {
-            const auto &data = get<Request::DataCreate>(ac.data);
+            const auto &data = get<Request::DataCreate>(req.data);
 
             action_create_file(m_model.cwd, data.name, data.is_directory);
             update_model(m_model.cwd);
