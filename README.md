@@ -1,5 +1,7 @@
 **Terminal-based File Manager**
 
+**?** for help
+
 To build and run
 ```sh
 # Build
