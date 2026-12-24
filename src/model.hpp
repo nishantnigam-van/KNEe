@@ -33,7 +33,7 @@ struct Error {
 struct Model {
     bool updated{ false };
 
-    std::filesystem::path parent_path;
+    std::filesystem::path cwd;
     std::vector<FSNode> nodes;
     int to_select{ 0 }; // only during re-modelling
 

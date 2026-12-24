@@ -6,16 +6,17 @@
 
 namespace EVENT {
 enum ENUM {
-    QUIT,
+    Quit,
     Open,
-    Open_Parent_Folder, // means goes back a directory
-    Create_File, // just pass is directory to this
+    OpenFolder, // means goes back a directory
+    OpenParent, // means goes back a directory
+    Create, // just pass is directory to this
     Rename,
     Delete,
     Execute, // also need to provide the enum for this
 };
 
-struct Data_OpenFolder {
+struct Data_Open {
     std::filesystem::path path;
 };
 
@@ -24,7 +25,7 @@ struct Data_Rename {
     std::string name;
 };
 
-struct Data_Create_File {
+struct Data_Create {
     std::string name;
     bool is_directory;
 };
@@ -49,10 +50,10 @@ struct Data_Execute {
 struct Event {
     EVENT::ENUM ev;
     std::variant<std::nullptr_t,
-                 EVENT::Data_OpenFolder,
+                 EVENT::Data_Open,
                  EVENT::Data_Rename,
                  EVENT::Data_Delete,
-                 EVENT::Data_Create_File,
+                 EVENT::Data_Create,
                  EVENT::Data_Execute>
         data;
 };

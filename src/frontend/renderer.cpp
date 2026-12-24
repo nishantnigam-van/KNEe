@@ -87,7 +87,7 @@ struct Renderer::Impl {
 
     const ui::Component m_input_create{
         _make_input([this]() -> void {
-            m_event_queue->emplace_back(EVENT::Create_File, EVENT::Data_Create_File{ .name = m_vimline_buf });
+            m_event_queue->emplace_back(EVENT::Create, EVENT::Data_Create{ .name = m_vimline_buf });
 
             _set_mode(Mode::NORMAL);
         }),
@@ -120,9 +120,8 @@ struct Renderer::Impl {
         m_app.ForceHandleCtrlC(false);
     }
 
-    auto update_menu() -> void {
+    auto update() -> void {
         m_menu->DetachAllChildren();
-
         const auto &nodes = m_model.nodes;
         if (nodes.size() == 0) {
             // NOTE: Adding a focusable child to m_menu so that event handling
@@ -139,8 +138,9 @@ struct Renderer::Impl {
                 m_menu->Add(_get_entry(m_entry_data[i]));
             }
         }
-
         m_selected = m_model.to_select;
+
+        m_vimline_out = ui::text("");
 
         m_app.RequestAnimationFrame();
     }
@@ -157,7 +157,7 @@ struct Renderer::Impl {
                 break;
             }
             case Error::FATAL: {
-                // damage is already done :)
+                // TODO:
                 break;
             }
         }
@@ -298,12 +298,13 @@ struct Renderer::Impl {
 
         auto modal_layout = ui::Renderer([](bool focused) {
             return ui::vbox({
-                       ui::text("?    help"),
-                       ui::text("J    move down to selected directory"),
-                       ui::text("K    move up to parent directory"),
-                       ui::text("d    delete the current selected node"),
-                       ui::text("o|O  delete the current selected node"),
-                       ui::text("r|R  delete the current selected node"),
+                       ui::text("?     help"),
+                       ui::text("J     move down to selected directory"),
+                       ui::text("K     move up to parent directory"),
+                       ui::text("d     delete the current selected node"),
+                       ui::text("o|O   create a new node"),
+                       ui::text("r|R   rename the current selected node"),
+                       ui::text("Enter open the current selected node"),
                    }) |
                    ui::border;
         });
@@ -363,13 +364,13 @@ struct Renderer::Impl {
     }
 
     auto _init_component() -> ui::Component {
-        this->update_menu();
+        this->update();
 
         _set_mode(Mode::NORMAL);
 
         auto menu_layout = ui::Renderer(m_menu, [this]() {
             return ui::vbox({
-                window(ui::text(m_model.parent_path.string()) | ui::bold, m_menu->Render()),
+                window(ui::text(m_model.cwd.string()) | ui::bold, m_menu->Render()),
             });
         });
         auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
@@ -380,13 +381,10 @@ struct Renderer::Impl {
 
             switch (m_mode) {
                 case Mode::NORMAL:
-                    if (ev.is_character()) {
-                        auto ch = ev.character();
-                    }
                     if (ev == ui::Event::q || ev == ui::Event::Q) {
-                        ev.is_character();
-                        m_event_queue->emplace_back(EVENT::QUIT, nullptr);
+                        m_event_queue->emplace_back(EVENT::Quit, nullptr);
                         m_app.Exit();
+
                         return true;
                     } else if (ev == ui::Event::G) {
                         m_selected = INT_MAX;
@@ -399,21 +397,33 @@ struct Renderer::Impl {
                     } else if (ev == ui::Event::J) {
                         const auto &nodes{ m_model.nodes };
                         const auto &to_open{ nodes[m_selected].path };
-                        m_event_queue->emplace_back(EVENT::Open, EVENT::Data_OpenFolder{ .path = to_open });
+
+                        auto data = EVENT::Data_Open{ .path = to_open };
+                        m_event_queue->emplace_back(EVENT::OpenFolder, std::move(data));
+
                         return true;
                     } else if (ev == ui::Event::K) {
-                        m_event_queue->emplace_back(EVENT::Open_Parent_Folder, nullptr);
+                        m_event_queue->emplace_back(EVENT::OpenParent, nullptr);
+
+                        return true;
+                    } else if (ev == ui::Event::Return) {
+                        const auto &nodes{ m_model.nodes };
+                        const auto &to_open{ nodes[m_selected].path };
+
+                        auto data = EVENT::Data_Open{ .path = to_open };
+                        m_event_queue->emplace_back(EVENT::Open, std::move(data));
+
                         return true;
                     } else if (ev == ui::Event::d) {
                         const auto &nodes{ m_model.nodes };
                         const auto &to_delete{ nodes[m_selected].path };
                         const auto delete_modal = _delete_modal(to_delete);
-                        _confirm_modal(
-                            delete_modal,
-                            [this, to_delete]() {
-                                m_event_queue->emplace_back(EVENT::Delete, EVENT::Data_Delete{ .path = to_delete });
-                            },
-                            []() {});
+
+                        auto data = EVENT::Data_Delete{ .path = to_delete };
+                        auto yes = [this, data]() { m_event_queue->emplace_back(EVENT::Delete, data); };
+                        auto no = [] {};
+                        _confirm_modal(delete_modal, std::move(yes), std::move(no));
+
                         return true;
                     } else if (ev == ui::Event::Character('/')) {
                         _set_mode(Mode::SEARCH);
@@ -459,7 +469,7 @@ struct Renderer::Impl {
 
         auto root = ui::Container::Vertical({ menu, vimline }) | ui::CatchEvent([this](ui::Event ev) -> bool {
                         if (ev == ui::Event::CtrlC) {
-                            m_event_queue->emplace_back(EVENT::QUIT, nullptr);
+                            m_event_queue->emplace_back(EVENT::Quit, nullptr);
                             m_app.Exit();
                             return true;
                         }
@@ -485,7 +495,7 @@ auto Renderer::render() -> void {
     }
 
     if (model.updated) {
-        impl->update_menu();
+        impl->update();
     }
     impl->run_once_block();
 }

@@ -3,6 +3,6 @@
 
 #include <filesystem>
 
-bool openfile(std::filesystem::path path);
+bool open_node(std::filesystem::path path);
 
 #endif

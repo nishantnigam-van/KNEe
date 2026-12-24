@@ -11,7 +11,7 @@
 #include <shellapi.h>
 #endif
 
-bool openfile(std::filesystem::path path) {
+bool open_node(std::filesystem::path path) {
 #ifdef _WIN32
     return (INT_PTR)ShellExecuteW(nullptr, L"open", path.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL) >
            32; // apprantly this windows api call return >32 if it was success but in format HINSTANCE
