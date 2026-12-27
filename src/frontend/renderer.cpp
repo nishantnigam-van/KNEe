@@ -1,11 +1,9 @@
 #include "renderer.hpp"
 
 #include "ftxui/ftxui.hpp"
-#include <algorithm>
 #include <climits>
 #include <format>
 #include <memory>
-#include <ranges>
 
 #include "virtual_menu.hpp"
 
@@ -67,18 +65,25 @@ struct Renderer::Impl {
     ui::Component m_vimline{ ui::Container::Horizontal({}, nullptr) };
 
     /* storing different input modes rather than recomputing */
+    std::vector<int> m_search_finds{};
     const ui::Component m_input_search{
         _make_input([this]() -> void {
             // NOTE: Maybe fuzzy-find? and in backend?
+            m_search_finds.clear();
 
             const auto &model = this->m_model;
-            const auto nodes = model.nodes | std::views::transform([](const FSNode &f) { return f.path.filename(); });
+            const std::string_view search = m_vimline_buf;
+            for (int i = 0; i < model.nodes.size(); i++) {
+                const auto &node = model.nodes[i];
+                if (node.path.filename().string().contains(search)) {
+                    m_search_finds.push_back(i);
+                }
+            }
 
-            if (auto found = std::find(nodes.begin(), nodes.end(), m_vimline_buf); found != nodes.end()) {
-                m_selected = found - nodes.begin();
-                m_vimline_out = ui::text(std::format("Found {}", (*found).string()));
-            } else {
+            if (m_search_finds.empty()) {
                 m_vimline_out = ui::text("Could not find the requested node");
+            } else {
+                m_selected = m_search_finds.front();
             }
 
             _set_mode(Mode::NORMAL);
@@ -185,6 +190,7 @@ struct Renderer::Impl {
         }
 
         m_vimline_out = ui::text("");
+        m_search_finds.clear();
     }
 
     auto set_error(Error err) -> void {
@@ -425,6 +431,7 @@ struct Renderer::Impl {
         });
         auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
             struct input_state_t {
+                long find_i{ 0 };
                 uint8_t gg_count{ 0 };
             };
             static input_state_t inp{};
@@ -476,7 +483,30 @@ struct Renderer::Impl {
 
                     return true;
                 } else if (ev == ui::Event::Character('/')) {
+                    inp.find_i = 0;
                     _set_mode(Mode::SEARCH);
+                    return true;
+                } else if (ev == ui::Event::n) {
+                    const auto finds = m_search_finds.size();
+                    if (inp.find_i < finds) {
+                        inp.find_i = (inp.find_i + 1) % finds;
+                        m_selected = m_search_finds[inp.find_i];
+                    } else { // could happen when changing directories
+                        inp.find_i = m_selected;
+                    }
+                    return true;
+                } else if (ev == ui::Event::N) {
+                    const auto finds = m_search_finds.size();
+                    if (inp.find_i < finds) {
+                        if (inp.find_i == 0) {
+                            inp.find_i = finds - 1;
+                        } else {
+                            inp.find_i = (inp.find_i - 1) % finds;
+                        }
+                        m_selected = m_search_finds[inp.find_i];
+                    } else { // could happen when changing directories
+                        inp.find_i = m_selected;
+                    }
                     return true;
                 } else if (ev == ui::Event::o || ev == ui::Event::O) {
                     _set_mode(Mode::CREATE);
