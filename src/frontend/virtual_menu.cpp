@@ -1,22 +1,23 @@
 #include "virtual_menu.hpp"
-#include <climits>
+
+#include <cstdint>
 #include <ftxui/ftxui.hpp>
 
 namespace ftxui {
 
 class VirtualMenuWidget : public ComponentBase {
   private:
-    int *m_selected;
-    const int m_visible;
+    size_t *m_selected;
+    const size_t m_visible;
 
   public:
-    explicit VirtualMenuWidget(int *selected, int visible) : m_selected(selected), m_visible(visible) {
+    explicit VirtualMenuWidget(size_t *selected, size_t visible) : m_selected(selected), m_visible(visible) {
     }
 
     Element OnRender() override {
-        const auto n{ std::clamp(static_cast<int>(ChildCount()), 0, INT_MAX) };
+        const auto n{ std::clamp(ChildCount(), 0ul, SIZE_MAX) };
 
-        *m_selected = std::clamp(*m_selected, 0, n - 1);
+        *m_selected = std::clamp(*m_selected, 0ul, n - 1);
 
         std::vector<Element> curr{};
         if (n > m_visible) {
@@ -24,7 +25,7 @@ class VirtualMenuWidget : public ComponentBase {
 
             // start (s) and end (e) are inclusive = [s, e]
             // e - s + 1 = v (must hold true for 'v' sized viewport
-            const auto start{ std::clamp(*m_selected - padding, 0, n - m_visible) };
+            const auto start{ std::clamp(*m_selected - padding, 0ul, n - m_visible) };
             const auto end{ start + m_visible - 1 };
 
             curr.reserve(m_visible + 1);
@@ -46,14 +47,14 @@ class VirtualMenuWidget : public ComponentBase {
     }
 
     bool OnEvent(Event ev) override {
-        const auto n{ static_cast<int>(ChildCount()) };
+        const auto n{ ChildCount() };
 
         if (n == 0) return false;
         if (ev == Event::j || ev == Event::ArrowDown || ev.mouse().button == Mouse::WheelDown) {
-            *m_selected = std::clamp(*m_selected + 1, 0, n - 1);
+            *m_selected = std::clamp(*m_selected + 1, 0ul, n - 1);
             return true;
         } else if (ev == Event::k || ev == Event::ArrowUp || ev.mouse().button == Mouse::WheelUp) {
-            *m_selected = std::clamp(*m_selected - 1, 0, n - 1);
+            *m_selected = std::clamp(*m_selected, 1ul, n) - 1;
             return true;
         }
 
@@ -83,6 +84,6 @@ class VirtualMenuWidget : public ComponentBase {
 
 } // namespace ftxui
 
-auto ftxui::VirtualMenu(int *selected, int visible) -> Component {
+auto ftxui::VirtualMenu(size_t *selected, size_t visible) -> Component {
     return Make<VirtualMenuWidget>(selected, visible);
 }

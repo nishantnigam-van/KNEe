@@ -5,7 +5,7 @@
 
 namespace ftxui {
 
-auto VirtualMenu(int *selected, int visible) -> Component;
+auto VirtualMenu(size_t *selected, size_t visible) -> Component;
 
 } // namespace ftxui
 

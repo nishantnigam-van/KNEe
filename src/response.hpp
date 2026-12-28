@@ -22,13 +22,11 @@ struct Response {
     };
 
     struct DataUpdate {
-        int to_select{ 0 };
+        size_t to_select{ 0 };
     };
 
     struct DataRestoreIO {
-        using Closure = std::function<std::expected<void, Error>()>;
-        Closure before{ []() -> std::expected<void, Error> { return {}; } };
-        Closure after{ []() -> std::expected<void, Error> { return {}; } };
+        std::function<std::expected<void, Error>()> open;
     };
 
     ENUM ev;

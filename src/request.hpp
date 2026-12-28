@@ -8,37 +8,35 @@
  */
 
 #include <deque>
-#include <filesystem>
+#include <string>
 #include <variant>
 
 struct Request {
     enum ENUM {
         Quit,
         Open,
-        OpenFolder, // means goes back a directory
-        OpenParent, // means goes back a directory
-        Create, // just pass is directory to this
+        OpenFolder,
+        OpenParent,
+        Create,
         Rename,
         Delete,
-        Execute, // also need to provide the enum for this
     };
 
     struct DataOpen {
-        std::filesystem::path path;
+        size_t which;
     };
 
     struct DataRename {
-        std::filesystem::path path;
+        size_t which;
         std::string name;
     };
 
     struct DataCreate {
         std::string name;
-        bool is_directory;
     };
 
     struct DataDelete {
-        std::filesystem::path path;
+        size_t which;
     };
 
     ENUM ac;

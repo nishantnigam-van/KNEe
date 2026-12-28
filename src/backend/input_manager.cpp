@@ -1,6 +1,8 @@
 #include "input_manager.hpp"
 
+#include <filesystem>
 #include <memory>
+#include <string>
 
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
@@ -28,21 +30,28 @@ std::string reading_perms(std::filesystem::perms p) {
 void sort_files(std::vector<FSNode> &nodes) {
     std::sort(nodes.begin(), nodes.end(), [](FSNode x, FSNode y) -> int {
         if (x.is_directory && y.is_directory) {
-            return x.path < y.path;
+            return x.name < y.name;
         } else if (x.is_directory) {
             return true;
         } else if (y.is_directory) {
             return false;
         } else {
-            return x.path < y.path;
+            return x.name < y.name;
         }
     });
 }
 
+fs::path path_from_string(std::string_view s) {
+    // in windows, fs::path construction from std::string uses ANSI and not utf8 which is the default in POSIX,
+    // so for cross-compatibility we convert to std::u8string and then construct fs::path since this is gauranteed
+    // to use utf8
+    return fs::path(std::u8string(s.begin(), s.end()));
+}
+
 // TODO: currently returns 0 if nothing else
-int get_selection(std::vector<FSNode> &nodes, fs::path path) {
+size_t get_selection(std::vector<FSNode> &nodes, fs::path path) {
     for (size_t i = 0; i < nodes.size(); i++) {
-        if (nodes[i].path == path) {
+        if (nodes[i].name == path) {
             return i;
         }
     }
@@ -132,46 +141,43 @@ struct InputManager::Impl {
             break;
         }
         case Request::Delete: {
-            const auto &data = get<Request::DataDelete>(req.data);
+            const auto &[which] = get<Request::DataDelete>(req.data);
+            const auto &cwd = m_model.cwd;
 
-            action_delete(data.path);
-            update_model(m_model.cwd);
+            action_delete(cwd / m_model.nodes[which].name);
+            update_model(cwd);
 
             m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
 
             break;
         }
         case Request::Rename: {
-            const auto &data = get<Request::DataRename>(req.data);
+            const auto &[which, name] = get<Request::DataRename>(req.data);
+            const auto &cwd = m_model.cwd;
+            const auto old_path = m_model.nodes[which].name;
+            const auto new_path = path_from_string(name);
 
-            action_rename(data.path, data.path.parent_path() / data.name);
+            action_rename(cwd / old_path, cwd / new_path);
             update_model(m_model.cwd);
 
-            m_resp_queue->emplace_back(Response::Update,
-                                       Response::DataUpdate{
-                                           .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
-                                       });
+            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
+                                                             .to_select = get_selection(m_model.nodes, new_path),
+                                                         });
 
             break;
         }
         case Request::Create: {
-            const auto &data = get<Request::DataCreate>(req.data);
+            // TODO: only works for files
+            const auto &[name] = get<Request::DataCreate>(req.data);
+            const auto path = path_from_string(name);
 
-            action_create_file(m_model.cwd, data.name, data.is_directory);
+            action_create_file(m_model.cwd, path, fs::is_directory(path));
             update_model(m_model.cwd);
 
-            m_resp_queue->emplace_back(Response::Update,
-                                       Response::DataUpdate{
-                                           .to_select = get_selection(m_model.nodes, m_model.cwd / data.name),
-                                       });
+            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
+                                                             .to_select = get_selection(m_model.nodes, path),
+                                                         });
 
-            break;
-        }
-        case Request::Execute: {
-            // TODO: after fixing remove the comment
-            /*
-                handle_execution(get<Action::Data_Execute>(event.data));
-            */
             break;
         }
         }
@@ -200,7 +206,12 @@ struct InputManager::Impl {
             std::uintmax_t size = is_directory ? 0 : entry.file_size();
             std::string perms_str = reading_perms(entry.status().permissions());
 
-            m_model.nodes.emplace_back(FSNode{ entry.path(), is_directory, size, std::move(perms_str) });
+            m_model.nodes.emplace_back(FSNode{
+                .perms = std::move(perms_str),
+                .name = entry.path().filename().string(),
+                .size = size,
+                .is_directory = is_directory,
+            });
         }
         sort_files(m_model.nodes);
 
@@ -209,12 +220,12 @@ struct InputManager::Impl {
 
     void action_open(const Request &event) {
         const auto &data = std::get<Request::DataOpen>(event.data);
-        const auto &path = data.path; // in the struct its in variable named path
+        const auto &path = m_model.cwd / m_model.nodes[data.which].name;
 
         m_resp_queue->emplace_back(
             Response::RestoreIO,
             Response::DataRestoreIO{
-                .after = [path]() -> std::expected<void, Error> {
+                .open = [path]() -> std::expected<void, Error> {
                     if (!open_node(path)) {
                         return std::unexpected(Error{
                             Error::WARNING,
@@ -228,7 +239,7 @@ struct InputManager::Impl {
 
     void action_open_folder(const Request &event) {
         const auto data{ std::get<Request::DataOpen>(event.data) };
-        const auto &path{ data.path };
+        const auto &path = m_model.cwd / m_model.nodes[data.which].name;
 
         if (!fs::is_directory(path)) {
             m_resp_queue->emplace_back(Response::Err, Error{
@@ -260,8 +271,9 @@ struct InputManager::Impl {
         }
 
         if (update_model(parent)) {
-            m_resp_queue->emplace_back(Response::Update,
-                                       Response::DataUpdate{ .to_select = get_selection(m_model.nodes, cwd) });
+            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
+                                                             .to_select = get_selection(m_model.nodes, cwd.filename()),
+                                                         });
         }
     }
 };

@@ -7,10 +7,10 @@
 #include <vector>
 
 struct FSNode {
-    std::filesystem::path path;
-    bool is_directory{ false };
-    std::uintmax_t size{ 0 };
     std::string perms;
+    std::filesystem::path name;
+    std::uintmax_t size{ 0 };
+    bool is_directory{ false };
 };
 
 struct Model {

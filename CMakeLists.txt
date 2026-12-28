@@ -44,6 +44,8 @@ target_compile_features(knee
 target_compile_options(knee
     PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall>
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra>
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wconversion>
         $<$<CXX_COMPILER_ID:GNU,Clang>:-pedantic>
 )
 target_link_options(knee

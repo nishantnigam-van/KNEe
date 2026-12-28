@@ -24,9 +24,9 @@ enum class Mode : std::uint8_t {
 };
 
 struct EntryData {
-    ui::Color color;
     std::string pfx;
     std::string name;
+    ui::Color color;
     bool remain_focus;
 };
 
@@ -42,7 +42,7 @@ struct Renderer::Impl {
     Mode m_mode{ Mode::NORMAL };
 
     // current MenuEntry selection
-    int m_selected{ 0 };
+    size_t m_selected{ 0 };
 
     // holds persistent state, so anything can be changed any time
     std::vector<EntryData> m_entry_data;
@@ -65,17 +65,17 @@ struct Renderer::Impl {
     ui::Component m_vimline{ ui::Container::Horizontal({}, nullptr) };
 
     /* storing different input modes rather than recomputing */
-    std::vector<int> m_search_finds{};
+    std::vector<size_t> m_search_finds{};
     const ui::Component m_input_search{
         _make_input([this]() -> void {
             // NOTE: Maybe fuzzy-find? and in backend?
             m_search_finds.clear();
 
-            const auto &model = this->m_model;
+            const auto &nodes = this->m_model.nodes;
             const std::string_view search = m_vimline_buf;
-            for (int i = 0; i < model.nodes.size(); i++) {
-                const auto &node = model.nodes[i];
-                if (node.path.filename().string().contains(search)) {
+            for (size_t i = 0; i < nodes.size(); i++) {
+                const auto &node = nodes[i];
+                if (node.name.string().contains(search)) {
                     m_search_finds.push_back(i);
                 }
             }
@@ -92,7 +92,9 @@ struct Renderer::Impl {
 
     const ui::Component m_input_create{
         _make_input([this]() -> void {
-            m_req_queue->emplace_back(Request::Create, Request::DataCreate{ .name = m_vimline_buf });
+            m_req_queue->emplace_back(Request::Create, Request::DataCreate{
+                                                           .name = m_vimline_buf,
+                                                       });
 
             _set_mode(Mode::NORMAL);
         }),
@@ -102,7 +104,7 @@ struct Renderer::Impl {
         _make_input(
             [this]() -> void {
                 m_req_queue->emplace_back(Request::Rename, Request::DataRename{
-                                                               .path = m_model.nodes[m_selected].path,
+                                                               .which = m_selected,
                                                                .name = m_vimline_buf,
                                                            });
                 _set_mode(Mode::NORMAL);
@@ -137,12 +139,8 @@ struct Renderer::Impl {
             case Response::RestoreIO: {
                 auto data = std::get<Response::DataRestoreIO>(resp.data);
 
-                if (auto res = data.before(); !res.has_value()) {
-                    set_error(res.error());
-                }
-
-                m_app.WithRestoredIO([this, after = std::move(data.after)]() {
-                    if (auto res = after(); !res.has_value()) {
+                m_app.WithRestoredIO([this, open = std::move(data.open)]() {
+                    if (auto res = open(); !res.has_value()) {
                         set_error(res.error());
                     }
                 })();
@@ -176,7 +174,7 @@ struct Renderer::Impl {
         if (nodes.size() == 0) {
             // NOTE: Adding a focusable child to m_menu so that event handling
             // doesn't bug out when there are no children
-            m_menu->Add(ui::Renderer([](bool focused) { return ui::text("Nothing in here twin"); }));
+            m_menu->Add(ui::Renderer([](bool _) { return ui::text("Nothing in here twin"); }));
         } else {
             m_entry_data.clear();
             m_entry_data.reserve(nodes.size());
@@ -226,7 +224,7 @@ struct Renderer::Impl {
 
   private:
     static auto _gen_entry_data(const FSNode &f) -> EntryData {
-        auto name = f.path.filename().string();
+        auto name = f.name.filename();
         auto color = FILE_FG;
         auto pfx{ f.perms };
 
@@ -235,14 +233,14 @@ struct Renderer::Impl {
             color = DIR_FG;
         }
 
-        if (name.starts_with('.')) {
+        if (name.string().starts_with('.')) {
             color = HIDDEN_FG;
         }
 
         return EntryData{
-            .color = color,
             .pfx = pfx,
             .name = std::move(name),
+            .color = color,
             .remain_focus = false,
         };
     }
@@ -264,6 +262,7 @@ struct Renderer::Impl {
 
                 return e;
             },
+            .animated_colors = {},
         };
         return ui::MenuEntry(option);
     }
@@ -336,7 +335,7 @@ struct Renderer::Impl {
 
         case Mode::RENAME: {
             m_vimline_buf.clear();
-            m_vimline_buf = m_model.nodes[m_selected].path.filename().string();
+            m_vimline_buf = m_model.nodes[m_selected].name.filename().string();
             m_cursor_position = INT_MAX;
 
             m_entry_data[m_selected].remain_focus = true;
@@ -347,12 +346,12 @@ struct Renderer::Impl {
             break;
         }
         }
-    };
+    }
 
     auto _help_modal() {
         m_modal_comp->DetachAllChildren();
 
-        auto modal_layout = ui::Renderer([](bool focused) {
+        auto modal_layout = ui::Renderer([](bool _) {
             return ui::vbox({
                        ui::text("?     help"),
                        ui::text("J     move down to selected directory"),
@@ -411,7 +410,7 @@ struct Renderer::Impl {
     }
 
     auto _delete_modal(const std::filesystem::path &to_delete) -> ui::Component {
-        return ui::Renderer([&](bool focused) {
+        return ui::Renderer([&](bool _) {
             return ui::hbox({
                 ui::text("DELETE  ") | ui::color(ui::Color::Red),
                 ui::text(std::format("{}", to_delete.filename().string())),
@@ -431,13 +430,13 @@ struct Renderer::Impl {
         });
         auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
             struct input_state_t {
-                long find_i{ 0 };
+                size_t find_i{ 0 };
                 uint8_t gg_count{ 0 };
             };
             static input_state_t inp{};
 
             switch (m_mode) {
-            case Mode::NORMAL:
+            case Mode::NORMAL: {
                 if (ev == ui::Event::q || ev == ui::Event::Q) {
                     m_req_queue->emplace_back(Request::Quit, nullptr);
                     m_app.Exit();
@@ -451,11 +450,10 @@ struct Renderer::Impl {
                         m_selected = 0;
                         inp.gg_count = 0;
                     }
-                } else if (ev == ui::Event::J) {
-                    const auto &nodes{ m_model.nodes };
-                    const auto &to_open{ nodes[m_selected].path };
 
-                    auto data = Request::DataOpen{ .path = to_open };
+                    return true;
+                } else if (ev == ui::Event::J) {
+                    auto data = Request::DataOpen{ .which = m_selected };
                     m_req_queue->emplace_back(Request::OpenFolder, std::move(data));
 
                     return true;
@@ -464,19 +462,15 @@ struct Renderer::Impl {
 
                     return true;
                 } else if (ev == ui::Event::Return) {
-                    const auto &nodes{ m_model.nodes };
-                    const auto &to_open{ nodes[m_selected].path };
-
-                    auto data = Request::DataOpen{ .path = to_open };
+                    auto data = Request::DataOpen{ .which = m_selected };
                     m_req_queue->emplace_back(Request::Open, std::move(data));
 
                     return true;
                 } else if (ev == ui::Event::d) {
                     const auto &nodes{ m_model.nodes };
-                    const auto &to_delete{ nodes[m_selected].path };
-                    const auto delete_modal = _delete_modal(to_delete);
+                    const auto delete_modal = _delete_modal(nodes[m_selected].name);
 
-                    auto data = Request::DataDelete{ .path = to_delete };
+                    auto data = Request::DataDelete{ .which = m_selected };
                     auto yes = [this, data]() { m_req_queue->emplace_back(Request::Delete, data); };
                     auto no = [] {};
                     _confirm_modal(delete_modal, std::move(yes), std::move(no));
@@ -485,6 +479,7 @@ struct Renderer::Impl {
                 } else if (ev == ui::Event::Character('/')) {
                     inp.find_i = 0;
                     _set_mode(Mode::SEARCH);
+
                     return true;
                 } else if (ev == ui::Event::n) {
                     const auto finds = m_search_finds.size();
@@ -492,8 +487,9 @@ struct Renderer::Impl {
                         inp.find_i = (inp.find_i + 1) % finds;
                         m_selected = m_search_finds[inp.find_i];
                     } else { // could happen when changing directories
-                        inp.find_i = m_selected;
+                        inp.find_i = static_cast<size_t>(m_selected);
                     }
+
                     return true;
                 } else if (ev == ui::Event::N) {
                     const auto finds = m_search_finds.size();
@@ -505,25 +501,30 @@ struct Renderer::Impl {
                         }
                         m_selected = m_search_finds[inp.find_i];
                     } else { // could happen when changing directories
-                        inp.find_i = m_selected;
+                        inp.find_i = static_cast<size_t>(m_selected);
                     }
+
                     return true;
                 } else if (ev == ui::Event::o || ev == ui::Event::O) {
                     _set_mode(Mode::CREATE);
+
                     return true;
                 } else if (ev == ui::Event::r || ev == ui::Event::R) {
                     _set_mode(Mode::RENAME);
+
                     return true;
                 } else if (ev == ui::Event::Character("?")) {
                     _help_modal();
+
                     return true;
                 }
+
+                return false;
+            }
 
             default:
                 return false;
             }
-
-            return false;
         });
 
         auto vimline_layout = ui::Renderer(m_vimline, [this]() {
