@@ -1,7 +1,6 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-#include <string>
 
 #include "filesystem_ops.hpp"
 
@@ -17,7 +16,7 @@ void action_rename(const fs::path &old_path, const fs::path &new_path) {
     fs::rename(old_path, new_path);
 }
 
-void action_create_file(const fs::path &parent_path, std::string name, bool is_directory) {
+void action_create_file(const fs::path &parent_path, const fs::path &name, bool is_directory) {
     if (is_directory) {
         fs::create_directory(parent_path / name);
     } else {

@@ -25,7 +25,7 @@ class VirtualMenuWidget : public ComponentBase {
 
             // start (s) and end (e) are inclusive = [s, e]
             // e - s + 1 = v (must hold true for 'v' sized viewport
-            const auto start{ std::clamp(*m_selected - padding, 0ul, n - m_visible) };
+            const auto start{ std::clamp(*m_selected - padding, size_t{ 0 }, n - m_visible) };
             const auto end{ start + m_visible - 1 };
 
             curr.reserve(m_visible + 1);
@@ -51,10 +51,10 @@ class VirtualMenuWidget : public ComponentBase {
 
         if (n == 0) return false;
         if (ev == Event::j || ev == Event::ArrowDown || ev.mouse().button == Mouse::WheelDown) {
-            *m_selected = std::clamp(*m_selected + 1, 0ul, n - 1);
+            *m_selected = std::clamp(*m_selected + 1, size_t{ 0 }, n - 1);
             return true;
         } else if (ev == Event::k || ev == Event::ArrowUp || ev.mouse().button == Mouse::WheelUp) {
-            *m_selected = std::clamp(*m_selected, 1ul, n) - 1;
+            *m_selected = std::clamp(*m_selected, size_t{ 1 }, n) - 1;
             return true;
         }
 

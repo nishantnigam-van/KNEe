@@ -224,7 +224,7 @@ struct Renderer::Impl {
 
   private:
     static auto _gen_entry_data(const FSNode &f) -> EntryData {
-        auto name = f.name.filename();
+        auto name = f.name.string();
         auto color = FILE_FG;
         auto pfx{ f.perms };
 
@@ -233,13 +233,13 @@ struct Renderer::Impl {
             color = DIR_FG;
         }
 
-        if (name.string().starts_with('.')) {
+        if (name.starts_with('.')) {
             color = HIDDEN_FG;
         }
 
         return EntryData{
             .pfx = pfx,
-            .name = std::move(name),
+            .name = name,
             .color = color,
             .remain_focus = false,
         };
