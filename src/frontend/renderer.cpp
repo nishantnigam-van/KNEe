@@ -116,7 +116,7 @@ struct Renderer::Impl {
     ui::Component m_modal_comp{ ui::Container::Vertical({}) };
     bool m_modal_show{ false };
 
-    ui::App m_app{ ui::App::TerminalOutput() };
+    ui::App m_app{ ui::App::Fullscreen() };
 
     // The final component is not stored and instead passed directly to ui::Loop,
     // the Renderer only holds handles to components it would manage
