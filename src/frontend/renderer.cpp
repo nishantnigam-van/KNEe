@@ -193,20 +193,19 @@ struct Renderer::Impl {
 
     auto set_error(Error err) -> void {
         switch (err.level) {
-        case Error::CONTINUE: {
+        case Error::Warning: {
+            m_vimline_out = ui::text(std::format("[Warn]: {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
+
+            break;
+        }
+        case Error::Err: {
             // TODO: will change, hopefully
-            m_vimline_out = ui::text(std::format("[Continue?]: {}", err.msg));
-            break;
-        }
-        case Error::WARNING: {
-            m_vimline_out = ui::text(std::format("[WARN]: {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
-            break;
-        }
-        case Error::FATAL: {
-            // TODO:
+            m_vimline_out = ui::text(std::format("[Error]: {}", err.msg)) | ui::color(ui::Color::Red3Bis);
+
             break;
         }
         }
+
         m_app.RequestAnimationFrame();
     }
 

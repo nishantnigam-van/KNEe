@@ -4,14 +4,15 @@
 #include <string>
 
 struct Error {
-    enum Level {
-        FATAL, // system error
-        WARNING, // basic warning
-        CONTINUE, // continuable warning/error (overwrite and all)
-    };
-
-    Level level;
     std::string msg;
+
+    enum Level {
+        Warning, // basic warning
+        Err, // continuable error (overwrite and all)
+    };
+    Level level;
 };
+
+// Fatal errors are not meant to be handled by the Renderer
 
 #endif

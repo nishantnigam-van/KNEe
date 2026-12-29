@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <print>
 #include <string>
 
 #include "file_opener.hpp"
@@ -61,40 +62,6 @@ size_t get_selection(std::vector<FSNode> &nodes, fs::path path) {
 
 } // namespace
 
-namespace { // ERROR
-
-Error parse_runtime_error(const std::runtime_error &e) {
-    std::string message = e.what();
-    if (message.rfind("1_" == 0)) {
-        return { Error::CONTINUE, message.substr(3) };
-    }
-    if (message.rfind("2_" == 0)) {
-        return { Error::WARNING, message.substr(3) };
-    }
-    return { Error::WARNING, std::move(message) };
-}
-
-Error parse_filesystem_error(const fs::filesystem_error &e) {
-    const auto ec = e.code();
-    const auto type = ec.default_error_condition();
-
-    if (type == std::errc::not_enough_memory) {
-        return { Error::FATAL, ec.message() };
-    }
-
-    if (type == std::errc::no_such_file_or_directory || type == std::errc::file_exists ||
-        type == std::errc::permission_denied || type == std::errc::operation_not_permitted ||
-        type == std::errc::directory_not_empty || type == std::errc::is_a_directory ||
-        type == std::errc::not_a_directory || type == std::errc::filename_too_long ||
-        type == std::errc::device_or_resource_busy || type == std::errc::cross_device_link) {
-        return { Error::CONTINUE, ec.message() };
-    }
-
-    return { Error::WARNING, ec.message() };
-}
-
-} // namespace
-
 struct InputManager::Impl {
   private:
     Model &m_model;
@@ -109,10 +76,7 @@ struct InputManager::Impl {
         std::error_code ec;
         const fs::path current_path = fs::current_path(ec);
         if (ec) {
-            m_resp_queue->emplace_back(Response::Err, Error{
-                                                          .level = Error::FATAL,
-                                                          .msg = "Failed to get current directory: " + ec.message(),
-                                                      });
+            std::println("Failed to get current directory");
             return;
         }
 
@@ -120,66 +84,66 @@ struct InputManager::Impl {
     }
 
     auto handle() -> bool {
-        if (m_req_queue->empty()) return true;
+        while (!m_req_queue->empty()) {
+            auto req = m_req_queue->front();
+            m_req_queue->pop_front();
+            switch (req.ac) {
+            case Request::Quit: {
+                return false;
+            }
+            case Request::Open: {
+                action_open(req);
+                break;
+            }
+            case Request::OpenFolder: {
+                action_open_folder(req);
+                break;
+            }
+            case Request::OpenParent: {
+                action_open_parent_folder(req);
+                break;
+            }
+            case Request::Delete: {
+                const auto &[which] = get<Request::DataDelete>(req.data);
+                const auto &cwd = m_model.cwd;
 
-        auto req = m_req_queue->front();
-        m_req_queue->pop_front();
-        switch (req.ac) {
-        case Request::Quit: {
-            return false;
-        }
-        case Request::Open: {
-            action_open(req);
-            break;
-        }
-        case Request::OpenFolder: {
-            action_open_folder(req);
-            break;
-        }
-        case Request::OpenParent: {
-            action_open_parent_folder(req);
-            break;
-        }
-        case Request::Delete: {
-            const auto &[which] = get<Request::DataDelete>(req.data);
-            const auto &cwd = m_model.cwd;
+                action_delete(cwd / m_model.nodes[which].name);
+                update_model(cwd);
 
-            action_delete(cwd / m_model.nodes[which].name);
-            update_model(cwd);
+                m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
 
-            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
+                break;
+            }
+            case Request::Rename: {
+                const auto &[which, name] = get<Request::DataRename>(req.data);
+                const auto &cwd = m_model.cwd;
+                const auto old_path = m_model.nodes[which].name;
+                const auto new_path = path_from_string(name);
 
-            break;
-        }
-        case Request::Rename: {
-            const auto &[which, name] = get<Request::DataRename>(req.data);
-            const auto &cwd = m_model.cwd;
-            const auto old_path = m_model.nodes[which].name;
-            const auto new_path = path_from_string(name);
+                action_rename(cwd / old_path, cwd / new_path);
+                update_model(m_model.cwd);
 
-            action_rename(cwd / old_path, cwd / new_path);
-            update_model(m_model.cwd);
+                m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
+                                                                 .to_select = get_selection(m_model.nodes, new_path),
+                                                             });
 
-            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
-                                                             .to_select = get_selection(m_model.nodes, new_path),
-                                                         });
+                break;
+            }
+            case Request::Create: {
+                // TODO: only works for files
+                const auto &[name] = get<Request::DataCreate>(req.data);
+                const auto path = path_from_string(name);
 
-            break;
-        }
-        case Request::Create: {
-            // TODO: only works for files
-            const auto &[name] = get<Request::DataCreate>(req.data);
-            const auto path = path_from_string(name);
+                action_create_file(m_model.cwd, path, fs::is_directory(path));
+                update_model(m_model.cwd);
 
-            action_create_file(m_model.cwd, path, fs::is_directory(path));
-            update_model(m_model.cwd);
+                m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
+                                                                 .to_select = get_selection(m_model.nodes, path),
+                                                             });
 
-            m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
-                                                             .to_select = get_selection(m_model.nodes, path),
-                                                         });
-
-            break;
-        }
+                break;
+            }
+            }
         }
 
         return true;
@@ -191,8 +155,8 @@ struct InputManager::Impl {
         fs::directory_iterator opened_dir(path, ec);
         if (ec) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                          .level = Error::WARNING,
                                                           .msg = "Cannot open directory: " + ec.message(),
+                                                          .level = Error::Warning,
                                                       });
 
             return false;
@@ -228,8 +192,8 @@ struct InputManager::Impl {
                 .open = [path]() -> std::expected<void, Error> {
                     if (!open_node(path)) {
                         return std::unexpected(Error{
-                            Error::WARNING,
-                            "Execution of the node failed",
+                            .msg = "Execution of the node failed",
+                            .level = Error::Warning,
                         }); // TODO: might think some better way to solve this! // like take the error from openfile
                     }
                     return {};
@@ -243,8 +207,8 @@ struct InputManager::Impl {
 
         if (!fs::is_directory(path)) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                          .level = Error::WARNING,
                                                           .msg = "Not a directory",
+                                                          .level = Error::Warning,
                                                       });
 
             return;
@@ -264,8 +228,8 @@ struct InputManager::Impl {
 
         if (!fs::is_directory(parent)) {
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                          .level = Error::WARNING,
                                                           .msg = "Not a directory",
+                                                          .level = Error::Warning,
                                                       });
             return;
         }
