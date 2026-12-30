@@ -19,6 +19,7 @@ struct Response {
         Err,
         Update,
         RestoreIO,
+        Reload,
     };
 
     struct DataUpdate {

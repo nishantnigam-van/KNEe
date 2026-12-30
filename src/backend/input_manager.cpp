@@ -4,7 +4,9 @@
 #include <memory>
 #include <print>
 #include <string>
+#include <toml++/toml.hpp>
 
+#include "core/config.hpp"
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
 
@@ -73,6 +75,8 @@ struct InputManager::Impl {
         : m_model{ model },
           m_resp_queue{ resp_queue },
           m_req_queue{ req_queue } {
+        update_config();
+
         std::error_code ec;
         const fs::path current_path = fs::current_path(ec);
         if (ec) {
@@ -80,7 +84,7 @@ struct InputManager::Impl {
             return;
         }
 
-        update_model(current_path);
+        if (!update_view(current_path)) {}
     }
 
     auto handle() -> bool {
@@ -108,7 +112,7 @@ struct InputManager::Impl {
                 const auto &cwd = m_model.cwd;
 
                 action_delete(cwd / m_model.nodes[which].name);
-                update_model(cwd);
+                update_view(cwd);
 
                 m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
 
@@ -121,7 +125,7 @@ struct InputManager::Impl {
                 const auto new_path = path_from_string(name);
 
                 action_rename(cwd / old_path, cwd / new_path);
-                update_model(m_model.cwd);
+                update_view(m_model.cwd);
 
                 m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
                                                                  .to_select = get_selection(m_model.nodes, new_path),
@@ -135,11 +139,20 @@ struct InputManager::Impl {
                 const auto path = path_from_string(name);
 
                 action_create_file(m_model.cwd, path, fs::is_directory(path));
-                update_model(m_model.cwd);
+                update_view(m_model.cwd);
 
                 m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
                                                                  .to_select = get_selection(m_model.nodes, path),
                                                              });
+
+                break;
+            }
+            case Request::ReloadConfig: {
+                if (!update_config()) {
+                    break;
+                }
+
+                m_resp_queue->emplace_back(Response::Reload, nullptr);
 
                 break;
             }
@@ -150,13 +163,34 @@ struct InputManager::Impl {
     }
 
   private:
-    bool update_model(const fs::path &path) {
+    bool update_config() {
+        auto &cfg = m_model.cfg;
+
+        // TODO: cross-compatible correct config paths
+        auto parse_result = toml::parse_file("src/core/.knee.toml");
+        if (!parse_result) {
+            m_resp_queue->emplace_back(Response::Err, Error{
+                                                          .msg = "Could not read configuration, using default",
+                                                          .level = Error::Err,
+                                                      });
+            parse_result = toml::parse(DEFAULT_CONFIG);
+
+            return false;
+        }
+
+        cfg = std::move(parse_result).table();
+
+        return true;
+    }
+
+    bool update_view(const fs::path &path) {
         std::error_code ec;
         fs::directory_iterator opened_dir(path, ec);
         if (ec) {
             m_resp_queue->emplace_back(Response::Err, Error{
                                                           .msg = "Cannot open directory: " + ec.message(),
                                                           .level = Error::Warning,
+
                                                       });
 
             return false;
@@ -186,19 +220,19 @@ struct InputManager::Impl {
         const auto &data = std::get<Request::DataOpen>(event.data);
         const auto &path = m_model.cwd / m_model.nodes[data.which].name;
 
-        m_resp_queue->emplace_back(
-            Response::RestoreIO,
-            Response::DataRestoreIO{
-                .open = [path]() -> std::expected<void, Error> {
-                    if (!open_node(path)) {
-                        return std::unexpected(Error{
-                            .msg = "Execution of the node failed",
-                            .level = Error::Warning,
-                        }); // TODO: might think some better way to solve this! // like take the error from openfile
-                    }
-                    return {};
-                },
-            });
+        m_resp_queue->emplace_back(Response::RestoreIO,
+                                   Response::DataRestoreIO{
+                                       .open = [path]() -> std::expected<void, Error> {
+                                           if (!open_node(path)) {
+                                               return std::unexpected(Error{
+                                                   .msg = "Execution of the node failed",
+                                                   .level = Error::Warning,
+                                               }); // TODO: might think some better way to solve this!
+                                                   // // like take the error from openfile
+                                           }
+                                           return {};
+                                       },
+                                   });
     }
 
     void action_open_folder(const Request &event) {
@@ -214,7 +248,7 @@ struct InputManager::Impl {
             return;
         }
 
-        update_model(path);
+        update_view(path);
         m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{ .to_select = 0 });
     }
 
@@ -234,7 +268,7 @@ struct InputManager::Impl {
             return;
         }
 
-        if (update_model(parent)) {
+        if (update_view(parent)) {
             m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{
                                                              .to_select = get_selection(m_model.nodes, cwd.filename()),
                                                          });

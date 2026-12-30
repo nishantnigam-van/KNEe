@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "toml++/toml.hpp"
+
 struct FSNode {
     std::string perms;
     std::filesystem::path name;
@@ -14,6 +16,7 @@ struct FSNode {
 };
 
 struct Model {
+    toml::table cfg;
     std::filesystem::path cwd;
     std::vector<FSNode> nodes;
 };

@@ -20,6 +20,7 @@ struct Request {
         Create,
         Rename,
         Delete,
+        ReloadConfig,
     };
 
     struct DataOpen {

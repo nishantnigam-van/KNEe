@@ -18,14 +18,22 @@ FetchContent_Declare(ftxui
   GIT_TAG v7.0.3
 )
 FetchContent_MakeAvailable(ftxui)
+FetchContent_Declare(
+    tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG v3.5.3
+)
+FetchContent_MakeAvailable(tomlplusplus)
 
 add_executable(knee)
 target_sources(knee
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
 
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/theme_manager.cpp
+
         ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/virtual_menu.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/renderer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/display_manager.cpp
 
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/input_manager.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/file_opener.cpp
@@ -41,6 +49,10 @@ target_compile_features(knee
     PRIVATE
         cxx_std_23
 )
+target_compile_definitions(knee
+    PRIVATE
+        TOML_EXCEPTIONS=0
+)
 target_compile_options(knee
     PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall>
@@ -55,4 +67,5 @@ target_link_options(knee
 target_link_libraries(knee
     PRIVATE
         ftxui::ftxui
+        tomlplusplus::tomlplusplus
 )

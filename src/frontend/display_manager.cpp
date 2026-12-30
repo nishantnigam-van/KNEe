@@ -4,19 +4,18 @@
 #include <climits>
 #include <format>
 #include <memory>
+#include <toml++/toml.hpp>
 
+#include "core/theme_manager.hpp"
 #include "virtual_menu.hpp"
 
 namespace ui = ftxui;
 
 namespace {
 
-const auto DIR_FG{ ui::Color::LightSkyBlue1 };
-const auto FILE_FG{ ui::Color::RGBA(0, 0, 0, 0) };
 const auto FOCUS_BG{ ui::Color::RGBA(15, 15, 15, 255) };
-const auto HIDDEN_FG{ ui::Color::GrayLight };
 
-enum class Mode : std::uint8_t {
+enum class Mode : uint8_t {
     NORMAL,
     SEARCH,
     CREATE,
@@ -29,7 +28,6 @@ struct EntryData {
     ui::Decorator decorator;
     bool remain_focus;
 
-    static constexpr auto pfx_icon = 2;
     static constexpr auto pfx_marker = 0;
 };
 
@@ -43,6 +41,21 @@ struct DisplayManager::Impl {
 
   private:
     Mode m_mode{ Mode::NORMAL };
+
+    Theme m_theme{ _setup_theme() };
+    Theme _setup_theme() {
+        if (auto theme = make_theme(m_model.cfg); theme.has_value()) {
+            return theme.value();
+        } else {
+            m_resp_queue->emplace_back(Response::Err, Error{ .msg = theme.error(), .level = Error::Err });
+            return Theme::Default();
+        }
+    }
+
+    void _reload() {
+        m_theme = _setup_theme();
+        update_frame();
+    }
 
     // current MenuEntry selection
     size_t m_selected{ 0 };
@@ -132,6 +145,8 @@ struct DisplayManager::Impl {
     // the DisplayManager only holds handles to components it would manage
     ui::Loop m_loop{ &m_app, _init_component() };
 
+    //
+
   public:
     Impl(const Model &model, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
         : m_model(model),
@@ -151,7 +166,7 @@ struct DisplayManager::Impl {
 
                 m_app.WithRestoredIO([this, open = std::move(data.open)]() {
                     if (auto res = open(); !res.has_value()) {
-                        set_error(res.error());
+                        set_error(std::move(res.error()));
                     }
                 })();
 
@@ -170,9 +185,12 @@ struct DisplayManager::Impl {
             case Response::Err: {
                 auto data = std::get<Error>(resp.data);
 
-                set_error(data);
+                set_error(std::move(data));
 
                 break;
+            }
+            case Response::Reload: {
+                _reload();
             }
             }
         }
@@ -201,16 +219,16 @@ struct DisplayManager::Impl {
         m_search_finds.clear();
     }
 
-    auto set_error(Error err) -> void {
+    auto set_error(Error &&err) -> void {
         switch (err.level) {
         case Error::Warning: {
-            m_vimline_out = ui::text(std::format("[Warn]: {}", err.msg)) | ui::color(ui::Color::Yellow3Bis);
+            m_vimline_out = ui::text(std::format("[Warn]: {}", std::move(err.msg))) | ui::color(ui::Color::Yellow3Bis);
 
             break;
         }
         case Error::Err: {
             // TODO: will change, hopefully
-            m_vimline_out = ui::text(std::format("[Error]: {}", err.msg)) | ui::color(ui::Color::Red3Bis);
+            m_vimline_out = ui::text(std::format("[Error]: {}", std::move(err.msg))) | ui::color(ui::Color::Red3Bis);
 
             break;
         }
@@ -232,19 +250,18 @@ struct DisplayManager::Impl {
     }
 
   private:
-    static auto _gen_entry_data(const FSNode &f) -> EntryData {
+    auto _gen_entry_data(const FSNode &f) -> EntryData {
         auto name = f.name.string();
-        auto color = FILE_FG;
-        auto pfx{ std::format("  \uea7b") }; // [marker][space][icon]
+        auto color = m_theme.node.file;
+        auto pfx{ std::format(" ") };
 
         if (f.is_directory) {
-            pfx.replace(EntryData::pfx_icon, 4, "\uf4d3");
             name += '/';
-            color = DIR_FG;
+            color = m_theme.node.directory;
         }
 
         if (name.starts_with('.')) {
-            color = HIDDEN_FG;
+            color = m_theme.node.hidden;
         }
 
         return EntryData{
@@ -528,6 +545,10 @@ struct DisplayManager::Impl {
                     _help_modal();
 
                     return true;
+                } else if (ev == ui::Event::CtrlR) {
+                    m_req_queue->emplace_back(Request::ReloadConfig, nullptr);
+
+                    return true;
                 }
 
                 return false;
@@ -572,7 +593,9 @@ struct DisplayManager::Impl {
     }
 };
 
-DisplayManager::DisplayManager(const Model &m, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
+DisplayManager::DisplayManager(const Model &m,
+                               std::shared_ptr<RequestQueue> req_queue,
+                               std::shared_ptr<ResponseQueue> resp_queue)
     : pImpl(std::make_unique<DisplayManager::Impl>(m, req_queue, resp_queue)) {
 }
 
