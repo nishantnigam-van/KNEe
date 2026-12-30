@@ -1,4 +1,4 @@
-#include "renderer.hpp"
+#include "display_manager.hpp"
 
 #include "ftxui/ftxui.hpp"
 #include <climits>
@@ -26,13 +26,16 @@ enum class Mode : std::uint8_t {
 struct EntryData {
     std::string pfx;
     std::string name;
-    ui::Color color;
+    ui::Decorator decorator;
     bool remain_focus;
+
+    static constexpr auto pfx_icon = 2;
+    static constexpr auto pfx_marker = 0;
 };
 
 } // namespace
 
-struct Renderer::Impl {
+struct DisplayManager::Impl {
   public:
     const Model &m_model;
     std::shared_ptr<RequestQueue> m_req_queue;
@@ -80,6 +83,13 @@ struct Renderer::Impl {
                 }
             }
 
+            for (auto &ed : m_entry_data) {
+                ed.pfx[EntryData::pfx_marker] = ' ';
+            }
+            for (auto i : m_search_finds) {
+                m_entry_data[i].pfx[EntryData::pfx_marker] = '#';
+            }
+
             if (m_search_finds.empty()) {
                 m_vimline_out = ui::text("Could not find the requested node");
             } else {
@@ -119,7 +129,7 @@ struct Renderer::Impl {
     ui::App m_app{ ui::App::Fullscreen() };
 
     // The final component is not stored and instead passed directly to ui::Loop,
-    // the Renderer only holds handles to components it would manage
+    // the DisplayManager only holds handles to components it would manage
     ui::Loop m_loop{ &m_app, _init_component() };
 
   public:
@@ -225,9 +235,10 @@ struct Renderer::Impl {
     static auto _gen_entry_data(const FSNode &f) -> EntryData {
         auto name = f.name.string();
         auto color = FILE_FG;
-        auto pfx{ f.perms };
+        auto pfx{ std::format("  \uea7b") }; // [marker][space][icon]
 
         if (f.is_directory) {
+            pfx.replace(EntryData::pfx_icon, 4, "\uf4d3");
             name += '/';
             color = DIR_FG;
         }
@@ -239,7 +250,7 @@ struct Renderer::Impl {
         return EntryData{
             .pfx = pfx,
             .name = name,
-            .color = color,
+            .decorator = ui::color(color),
             .remain_focus = false,
         };
     }
@@ -249,17 +260,18 @@ struct Renderer::Impl {
             .transform = [&ed](ui::EntryState state) -> ui::Element {
                 static const size_t BUF = 10;
 
+                auto decorator = ed.decorator;
+
                 std::string entry{};
                 entry.reserve(ed.name.size() + ed.pfx.size() + BUF);
                 std::format_to(std::back_inserter(entry), "{}  {}", ed.pfx, ed.name);
 
-                ui::Element e = ui::text(entry);
-                e |= ui::color(ed.color);
                 if (state.focused || ed.remain_focus) {
-                    e = e | ui::bold | ui::bgcolor(FOCUS_BG);
+                    decorator = decorator | ui::bold | ui::bgcolor(FOCUS_BG);
+                    entry[0] = '>';
                 }
 
-                return e;
+                return ui::text(entry) | decorator;
             },
             .animated_colors = {},
         };
@@ -560,13 +572,13 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Model &m, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
-    : pImpl(std::make_unique<Renderer::Impl>(m, req_queue, resp_queue)) {
+DisplayManager::DisplayManager(const Model &m, std::shared_ptr<RequestQueue> req_queue, std::shared_ptr<ResponseQueue> resp_queue)
+    : pImpl(std::make_unique<DisplayManager::Impl>(m, req_queue, resp_queue)) {
 }
 
-Renderer::~Renderer() = default;
+DisplayManager::~DisplayManager() = default;
 
-auto Renderer::render() -> void {
+auto DisplayManager::render() -> void {
     auto &impl{ this->pImpl };
 
     impl->handle();
