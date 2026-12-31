@@ -148,10 +148,7 @@ struct InputManager::Impl {
                 break;
             }
             case Request::ReloadConfig: {
-                if (!update_config()) {
-                    break;
-                }
-
+                update_config();
                 m_resp_queue->emplace_back(Response::Reload, nullptr);
 
                 break;
@@ -163,24 +160,22 @@ struct InputManager::Impl {
     }
 
   private:
-    bool update_config() {
+    void update_config() {
         auto &cfg = m_model.cfg;
 
         // TODO: cross-compatible correct config paths
-        auto parse_result = toml::parse_file("src/config/.knee.toml");
-        if (!parse_result) {
+        auto parse_result = toml::parse_file("src/config/.knee.tomlaoeiufhae");
+        if (parse_result.failed()) {
+            // TODO: not good enough error
             m_resp_queue->emplace_back(Response::Err, Error{
-                                                          .msg = "Could not read configuration, using default",
+                                                          .msg = "Config file could not be parsed",
                                                           .level = Error::Err,
                                                       });
-            parse_result = toml::parse(DEFAULT_CONFIG);
 
-            return false;
+            parse_result = toml::parse(DEFAULT_CONFIG);
         }
 
         cfg = std::move(parse_result).table();
-
-        return true;
     }
 
     bool update_view(const fs::path &path) {
