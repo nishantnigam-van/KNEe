@@ -6,7 +6,7 @@
 #include <print>
 #include <string>
 
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
 
@@ -164,7 +164,7 @@ struct InputManager::Impl {
         auto &cfg = m_model.cfg;
 
         // TODO: cross-compatible correct config paths
-        auto parse_result = toml::parse_file("src/config/.knee.tomlaoeiufhae");
+        auto parse_result = toml::parse_file("src/core/.knee.toml");
         if (parse_result.failed()) {
             // TODO: not good enough error
             m_resp_queue->emplace_back(Response::Err, Error{

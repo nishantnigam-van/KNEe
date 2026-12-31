@@ -19,14 +19,12 @@ enum class Mode : uint8_t {
 };
 
 struct EntryData {
+    std::string marker;
     std::string pfx;
     std::string entry;
     ui::Decorator pfx_decorator;
     ui::Decorator entry_decorator;
     bool remain_focus;
-
-    static constexpr auto pfx_marker = 0;
-    static constexpr auto pfx_icon = 2;
 
     // EntryData exists to give fine grained control over the visual of menu entries, allows updating
     // an entry without building a new menu just for maintaining focus or changing a marker
@@ -101,10 +99,10 @@ struct DisplayManager::Impl {
             }
 
             for (auto &ed : m_entry_data) {
-                ed.pfx[EntryData::pfx_marker] = ' ';
+                ed.marker = ' ';
             }
             for (auto i : m_search_finds) {
-                m_entry_data[i].pfx[EntryData::pfx_marker] = '#';
+                m_entry_data[i].marker = '#';
             }
 
             if (m_search_finds.empty()) {
@@ -255,25 +253,31 @@ struct DisplayManager::Impl {
 
   private:
     auto _gen_entry_data(const FSNode &f) -> EntryData {
-        auto name = f.name.string();
-        auto color = m_theme.node.file;
-        auto pfx{ std::format("{} {}", " ", m_theme.icons.file) }; // [marker][space][icon]
+        auto name{ f.name.string() };
+        auto color{ m_theme.node.file };
+        auto pfx{ std::format("{}", m_theme.icons.file) }; // [marker][space][icon]
+        ui::Decorator pfx_decorator{ ui::nothing }, entry_decorator{ ui::nothing };
 
         if (f.is_directory) {
-            pfx.replace(EntryData::pfx_icon, m_theme.icons.size, m_theme.icons.directory);
+            pfx.replace(0, m_theme.icons.size, m_theme.icons.directory);
             name += '/';
             color = m_theme.node.directory;
         }
 
         if (name.starts_with('.')) {
             color = m_theme.node.hidden;
+            entry_decorator = entry_decorator | ui::dim;
         }
 
+        pfx_decorator = pfx_decorator | ui::color(color);
+        entry_decorator = entry_decorator | ui::color(color);
+
         return EntryData{
+            .marker = " ",
             .pfx = pfx,
             .entry = name,
-            .pfx_decorator = ui::nothing,
-            .entry_decorator = ui::color(color),
+            .pfx_decorator = pfx_decorator,
+            .entry_decorator = entry_decorator,
             .remain_focus = false,
         };
     }
@@ -283,16 +287,19 @@ struct DisplayManager::Impl {
 
         auto option = ui::MenuEntryOption{
             .transform = [&ed, focus](ui::EntryState state) -> ui::Element {
+                auto marker{ std::format("[{}] ", ed.marker) };
                 auto pfx{ ed.pfx }, entry{ ed.entry };
                 auto pfx_decorator{ ed.pfx_decorator }, entry_decorator{ ed.entry_decorator };
 
                 ui::Decorator decorator = ui::nothing;
                 if (state.focused || ed.remain_focus) {
                     decorator = ui::bold | ui::bgcolor(focus);
-                    pfx[EntryData::pfx_marker] = '>';
+                    marker.back() = '$';
                 }
 
                 return ui::hbox({
+                           ui::text(marker),
+                           ui::text("  "),
                            ui::text(pfx) | pfx_decorator,
                            ui::text("  "),
                            ui::text(entry) | entry_decorator,

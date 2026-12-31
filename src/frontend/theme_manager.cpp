@@ -20,7 +20,7 @@ namespace ui = ftxui;
 //    node := {
 //        directory = base0D
 //        file      = base0E
-//        hidden    = base06
+//        hidden    = base05
 //        link      = base09
 //        focus     = base10
 //    }
@@ -44,28 +44,28 @@ auto _init_themes() -> std::unordered_map<std::string_view, NodeTheme> {
     auto &tokyonight_dark = themes["tokyonight-dark"];
     tokyonight_dark.directory = _get_color("#2ac3de");
     tokyonight_dark.file = _get_color("#bb9af7");
-    tokyonight_dark.hidden = _get_color("#cbccd1");
+    tokyonight_dark.hidden = _get_color("#a9b1d6");
     tokyonight_dark.link = _get_color("#a9b1d6");
     tokyonight_dark.focus = _get_color("#16161e");
 
     auto &tokyonight_light = themes["tokyonight-light"];
     tokyonight_light.directory = _get_color("#34548a");
     tokyonight_light.file = _get_color("#5a4a78");
-    tokyonight_light.hidden = _get_color("#1a1b26");
+    tokyonight_light.hidden = _get_color("#343b59");
     tokyonight_light.link = _get_color("#965027");
     tokyonight_light.focus = _get_color("#e9e9ed");
 
     auto &tokyonight_moon = themes["tokyonight-moon"];
     tokyonight_moon.directory = _get_color("#82aaff");
     tokyonight_moon.file = _get_color("#fca7ea");
-    tokyonight_moon.hidden = _get_color("#b4c2f0");
+    tokyonight_moon.hidden = _get_color("#c8d3f5");
     tokyonight_moon.link = _get_color("#ffc777");
     tokyonight_moon.focus = _get_color("#1e2030");
 
     auto &brogrammer = themes["brogrammer"];
     brogrammer.directory = _get_color("#2a84d2");
     brogrammer.file = _get_color("#4e59b7");
-    brogrammer.hidden = _get_color("#e3e6ed");
+    brogrammer.hidden = _get_color("#c1c8d7");
     brogrammer.link = _get_color("#ecb90f");
     brogrammer.focus = _get_color("#0a0a0a");
 
@@ -75,7 +75,7 @@ auto _init_themes() -> std::unordered_map<std::string_view, NodeTheme> {
 auto _init_icons() -> IconTheme {
     auto icons = IconTheme{
         .directory = "\uf115",
-        .file = "\uf4c3",
+        .file = "\uf44f",
     };
 
     assert(icons.directory.size() == icons.file.size());

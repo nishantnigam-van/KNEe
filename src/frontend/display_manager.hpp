@@ -1,11 +1,11 @@
-#ifndef RENDERER_H
-#define RENDERER_H
+#ifndef DISPLAY_MANAGER_H
+#define DISPLAY_MANAGER_H
 
 #include <memory>
 
-#include "model.hpp"
-#include "request.hpp"
-#include "response.hpp"
+#include "core/model.hpp"
+#include "core/request.hpp"
+#include "core/response.hpp"
 
 class DisplayManager {
   public:

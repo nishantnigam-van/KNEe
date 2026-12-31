@@ -3,9 +3,9 @@
 
 #include <memory>
 
-#include "model.hpp"
-#include "request.hpp"
-#include "response.hpp"
+#include "core/model.hpp"
+#include "core/request.hpp"
+#include "core/response.hpp"
 
 class InputManager {
   public:

@@ -16,8 +16,8 @@ struct NodeTheme {
 };
 
 struct IconTheme {
-    std::string directory{ "[=]" };
-    std::string file{ "[-]" };
+    std::string directory{ "{=}" };
+    std::string file{ "{ }" };
 
     size_t size{ directory.size() };
 };
