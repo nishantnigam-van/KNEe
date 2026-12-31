@@ -1,12 +1,10 @@
 #include "display_manager.hpp"
 
 #include "ftxui/ftxui.hpp"
-#include <climits>
 #include <format>
 #include <memory>
-#include <toml++/toml.hpp>
 
-#include "core/theme_manager.hpp"
+#include "theme_manager.hpp"
 #include "virtual_menu.hpp"
 
 namespace ui = ftxui;

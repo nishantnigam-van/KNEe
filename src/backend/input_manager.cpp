@@ -1,12 +1,12 @@
 #include "input_manager.hpp"
 
+#include "toml++/toml.hpp"
 #include <filesystem>
 #include <memory>
 #include <print>
 #include <string>
-#include <toml++/toml.hpp>
 
-#include "core/config.hpp"
+#include "config/config.hpp"
 #include "file_opener.hpp"
 #include "filesystem_ops.hpp"
 
@@ -167,7 +167,7 @@ struct InputManager::Impl {
         auto &cfg = m_model.cfg;
 
         // TODO: cross-compatible correct config paths
-        auto parse_result = toml::parse_file("src/core/.knee.toml");
+        auto parse_result = toml::parse_file("src/config/.knee.toml");
         if (!parse_result) {
             m_resp_queue->emplace_back(Response::Err, Error{
                                                           .msg = "Could not read configuration, using default",

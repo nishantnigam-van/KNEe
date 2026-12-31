@@ -1,8 +1,8 @@
-#include "core/theme_manager.hpp"
+#include "theme_manager.hpp"
 
+#include "ftxui/screen/color.hpp"
 #include <cassert>
 #include <expected>
-#include <ftxui/screen/color.hpp>
 #include <string_view>
 #include <unordered_map>
 
@@ -35,7 +35,7 @@ constexpr ui::Color _get_color(const std::string &hex) {
     return ui::Color::RGBA(r, g, b, 255);
 }
 
-// TODO: more default themese, and maybe a function initializing rather than this
+// TODO: more default themese
 
 auto _init_themes() -> std::unordered_map<std::string_view, NodeTheme> {
     std::unordered_map<std::string_view, NodeTheme> themes;
@@ -103,7 +103,7 @@ auto get_theme(const toml::table &cfg) -> std::expected<Theme, std::string> {
     if (auto _theme = cfg["display"]["theme"]; _theme.is_string()) {
         theme = _theme.value_or("tokyonight-dark"sv);
     } else {
-        return std::unexpected(std::format("display.theme must be a string"));
+        return std::unexpected(std::format("display.theme must be a string, found \"{}\"", theme));
     }
     if (not _nodes.contains(theme)) {
         return std::unexpected(std::format("{} does not match any builtin themes", theme));
@@ -113,7 +113,7 @@ auto get_theme(const toml::table &cfg) -> std::expected<Theme, std::string> {
     if (auto _nerdfont = cfg["display"]["nerd-font"]; _nerdfont.is_boolean()) {
         nerdfont = _nerdfont.value_or(false);
     } else {
-        return std::unexpected(std::format("display.nerd-font must be a boolean"));
+        return std::unexpected("display.nerd-font must be a boolean");
     }
 
     auto node = _nodes.at(theme);

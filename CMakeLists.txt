@@ -30,14 +30,14 @@ target_sources(knee
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
 
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/theme_manager.cpp
 
         ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/virtual_menu.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/theme_manager.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/display_manager.cpp
 
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/input_manager.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/file_opener.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/filesystem_ops.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/input_manager.cpp
 )
 target_include_directories(knee
     PRIVATE
