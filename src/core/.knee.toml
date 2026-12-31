@@ -1,3 +1,4 @@
 # currently serves the purpose of testing and as a template for the final config structure
 [display]
 theme = "tokyonight-dark"
+nerd-font = true

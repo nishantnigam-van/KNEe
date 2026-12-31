@@ -8,19 +8,28 @@
 #include <expected>
 
 struct NodeTheme {
-    ftxui::Color directory;
-    ftxui::Color file;
-    ftxui::Color hidden;
-    ftxui::Color link;
+    ftxui::Color directory{ ftxui::Color::Red };
+    ftxui::Color file{ ftxui::Color::Red };
+    ftxui::Color hidden{ ftxui::Color::Red };
+    ftxui::Color link{ ftxui::Color::Red };
+    ftxui::Color focus{ ftxui::Color::Red };
+};
+
+struct IconTheme {
+    std::string directory{ "[=]" };
+    std::string file{ "[-]" };
+
+    size_t size{ directory.size() };
 };
 
 struct Theme {
     NodeTheme node;
+    IconTheme icons;
 
-    static Theme Default();
+    static auto Default() -> Theme;
 };
 
 // not a constructor for Theme to remain aggregate-initializable
-std::expected<Theme, std::string> make_theme(const toml::table &cfg);
+auto get_theme(const toml::table &cfg) -> std::expected<Theme, std::string>;
 
 #endif
