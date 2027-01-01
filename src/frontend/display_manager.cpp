@@ -589,6 +589,7 @@ struct DisplayManager::Impl {
                 return false;
             }
         });
+        menu |= ui::Modal(m_modal_comp, &m_modal_show);
 
         auto vimline = ui::CatchEvent(m_vimline, [this](ui::Event ev) -> bool {
             if (ev == ui::Event::Escape) {
@@ -628,7 +629,7 @@ struct DisplayManager::Impl {
             return false;
         });
 
-        return root | ui::Modal(m_modal_comp, &m_modal_show);
+        return root;
     }
 };
 

@@ -1,6 +1,8 @@
 #include "input_manager.hpp"
 
+#include "core/response.hpp"
 #include "toml++/toml.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <print>
@@ -114,12 +116,23 @@ struct InputManager::Impl {
                 action_delete(cwd / m_model.nodes[which].name);
                 update_view(cwd);
 
-                m_resp_queue->emplace_back(Response::Update, Response::DataUpdate{});
+                m_resp_queue->emplace_back(Response::Update,
+                                           Response::DataUpdate{
+                                               .to_select = std::clamp<size_t>(which, 0, m_model.nodes.size()),
+                                           });
 
                 break;
             }
             case Request::Rename: {
                 const auto &[which, name] = get<Request::DataRename>(req.data);
+                if (name.empty()) {
+                    m_resp_queue->emplace_back(Response::Err, Error{
+                                                                  .msg = "Node name can't be empty",
+                                                                  .level = Error::Warning,
+                                                              });
+                    return true;
+                }
+
                 const auto &cwd = m_model.cwd;
                 const auto old_path = m_model.nodes[which].name;
                 const auto new_path = path_from_string(name);
@@ -136,6 +149,14 @@ struct InputManager::Impl {
             case Request::Create: {
                 // TODO: only works for files
                 const auto &[name] = get<Request::DataCreate>(req.data);
+                if (name.empty()) {
+                    m_resp_queue->emplace_back(Response::Err, Error{
+                                                                  .msg = "Node name can't be empty",
+                                                                  .level = Error::Warning,
+                                                              });
+                    return true;
+                }
+
                 const auto path = path_from_string(name);
 
                 action_create_file(m_model.cwd, path, fs::is_directory(path));
