@@ -1,8 +1,6 @@
 #include "theme_manager.hpp"
 
-#include "ftxui/screen/color.hpp"
 #include <cassert>
-#include <expected>
 #include <string_view>
 #include <unordered_map>
 
@@ -10,7 +8,7 @@ using namespace std::string_view_literals;
 
 namespace ui = ftxui;
 
-// https://github.com/tinted-theming
+// https://github.com/tinted-theming/schemes
 // using base24 colors
 
 // no base24 abstraction because not all base values need to represent a similar color so each is selected
@@ -37,7 +35,7 @@ constexpr ui::Color _get_color(const std::string &hex) {
 
 // TODO: more default themese
 
-auto _init_themes() -> std::unordered_map<std::string_view, NodeTheme> {
+auto _init_nodes() -> std::unordered_map<std::string_view, NodeTheme> {
     std::unordered_map<std::string_view, NodeTheme> themes;
     themes.reserve(20);
 
@@ -45,8 +43,11 @@ auto _init_themes() -> std::unordered_map<std::string_view, NodeTheme> {
     tokyonight_dark.directory = _get_color("#2ac3de");
     tokyonight_dark.file = _get_color("#bb9af7");
     tokyonight_dark.hidden = _get_color("#a9b1d6");
-    tokyonight_dark.link = _get_color("#a9b1d6");
+    tokyonight_dark.link = _get_color("#ff9e64");
     tokyonight_dark.focus = _get_color("#16161e");
+    // actual color for link (base09) is #a9b1d6 which doesn't make sense and the
+    // official repo looks dead so using from a 1-year old pull request :)
+    // https://github.com/folke/tokyonight.nvim/pull/716/files
 
     auto &tokyonight_light = themes["tokyonight-light"];
     tokyonight_light.directory = _get_color("#34548a");
@@ -85,42 +86,68 @@ auto _init_icons() -> IconTheme {
     return icons;
 }
 
-// default themes
-const auto _nodes{ _init_themes() };
-const auto _icons{ _init_icons() };
-
 } // namespace
 
-auto Theme::Default() -> Theme {
-    return {
-        .node = _nodes.at("tokyonight-dark"),
+struct ThemeManager::Impl {
+  private:
+    inline static const auto m_nodes{ _init_nodes() };
+    inline static const auto m_icons{ _init_icons() };
+
+    inline static const Theme m_default_theme{
+        .node = m_nodes.at("tokyonight-dark"),
         .icons = IconTheme{}, // can't guess if nerd-fonts work so using ascii defaults
     };
+
+    std::shared_ptr<ResponseQueue> m_resp_queue;
+
+  public:
+    Impl(std::shared_ptr<ResponseQueue> resp_queue) : m_resp_queue(resp_queue) {
+    }
+
+    auto get_theme(const toml::table &cfg) -> Theme {
+        std::string_view theme;
+        if (auto _theme = cfg["display"]["theme"]; _theme.is_string()) {
+            theme = _theme.value_or("tokyonight-dark"sv);
+        } else {
+            _error(std::format("display.theme must be a string, found \"{}\"", theme));
+            return m_default_theme;
+        }
+
+        if (not m_nodes.contains(theme)) {
+            _error(std::format("{} does not match any builtin themes", theme));
+            return m_default_theme;
+        }
+
+        bool nerdfont;
+        if (auto _nerdfont = cfg["display"]["nerd-font"]; _nerdfont.is_boolean()) {
+            nerdfont = _nerdfont.value_or(false);
+        } else {
+            _error("display.nerd-font must be a boolean");
+            return m_default_theme;
+        }
+
+        auto node = m_nodes.at(theme);
+        auto icons = nerdfont ? m_icons : IconTheme{};
+
+        return Theme{
+            .node = node,
+            .icons = icons,
+        };
+    }
+
+  private:
+    void _error(std::string msg) {
+        m_resp_queue->emplace_back(Response::Err, Error{ .msg = msg, .level = Error::Err });
+    }
+};
+
+ThemeManager::ThemeManager(std::shared_ptr<ResponseQueue> resp_queue)
+    : pImpl(std::make_unique<ThemeManager::Impl>(resp_queue)) {
 }
 
-auto get_theme(const toml::table &cfg) -> std::expected<Theme, std::string> {
-    std::string_view theme;
-    if (auto _theme = cfg["display"]["theme"]; _theme.is_string()) {
-        theme = _theme.value_or("tokyonight-dark"sv);
-    } else {
-        return std::unexpected(std::format("display.theme must be a string, found \"{}\"", theme));
-    }
-    if (not _nodes.contains(theme)) {
-        return std::unexpected(std::format("{} does not match any builtin themes", theme));
-    }
+ThemeManager::~ThemeManager() {
+}
 
-    bool nerdfont;
-    if (auto _nerdfont = cfg["display"]["nerd-font"]; _nerdfont.is_boolean()) {
-        nerdfont = _nerdfont.value_or(false);
-    } else {
-        return std::unexpected("display.nerd-font must be a boolean");
-    }
-
-    auto node = _nodes.at(theme);
-    auto icons = nerdfont ? _icons : IconTheme{};
-
-    return Theme{
-        .node = node,
-        .icons = icons,
-    };
+auto ThemeManager::get(const toml::table &cfg) -> Theme {
+    return pImpl->get_theme(cfg);
 }

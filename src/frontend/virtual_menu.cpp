@@ -92,6 +92,7 @@ class VirtualMenuWidget : public ComponentBase {
 
 } // namespace ftxui
 
+[[gnu::nonnull]]
 auto ftxui::VirtualMenu(size_t *selected, size_t visible) -> Component {
     return Make<VirtualMenuWidget>(selected, visible);
 }

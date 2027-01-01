@@ -44,18 +44,11 @@ struct DisplayManager::Impl {
   private:
     Mode m_mode{ Mode::NORMAL };
 
-    Theme m_theme{ _setup_theme() };
-    Theme _setup_theme() {
-        if (auto theme = get_theme(m_model.cfg); theme.has_value()) {
-            return theme.value();
-        } else {
-            m_resp_queue->emplace_back(Response::Err, Error{ .msg = theme.error(), .level = Error::Err });
-            return Theme::Default();
-        }
-    }
+    ThemeManager theme_manager{ m_resp_queue };
+    Theme m_theme{ theme_manager.get(m_model.cfg) };
 
     void _reload() {
-        m_theme = _setup_theme();
+        m_theme = theme_manager.get(m_model.cfg);
         update_frame();
     }
 
@@ -65,7 +58,7 @@ struct DisplayManager::Impl {
     // holds persistent state, so anything can be changed any time
     std::vector<EntryData> m_entry_data;
 
-    // this is only a container, the CatchEvent layer belongs to the parent
+    // this is only the layout container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
     ui::Component m_menu{ ui::VirtualMenu(&m_selected, 25) };
     // ui::Component m_menu{ ui::Container::Vertical({}, &m_selected) };
@@ -78,7 +71,7 @@ struct DisplayManager::Impl {
     // to display messages to user on vimline when in normal mode
     ui::Element m_vimline_out{ ui::text("") };
 
-    // this is only a container, the CatchEvent layer belongs to the parent
+    // this is only the layout container, the CatchEvent layer belongs to the parent
     // component set in _init_component()
     ui::Component m_vimline{ ui::Container::Horizontal({}, nullptr) };
 
@@ -90,7 +83,7 @@ struct DisplayManager::Impl {
             m_search_finds.clear();
 
             const auto &nodes = this->m_model.nodes;
-            const std::string_view search = m_vimline_buf;
+            const auto search = std::string_view(m_vimline_buf);
             for (size_t i = 0; i < nodes.size(); i++) {
                 const auto &node = nodes[i];
                 if (node.name.string().contains(search)) {
@@ -141,7 +134,7 @@ struct DisplayManager::Impl {
     ui::Component m_modal_comp{ ui::Container::Vertical({}) };
     bool m_modal_show{ false };
 
-    ui::App m_app{ ui::App::Fullscreen() };
+    ui::App m_app{ ui::App::FullscreenAlternateScreen() };
 
     // The final component is not stored and instead passed directly to ui::Loop,
     // the DisplayManager only holds handles to components it would manage
@@ -312,7 +305,7 @@ struct DisplayManager::Impl {
     }
 
     auto _make_input(std::function<void()> on_enter, ui::Ref<int> cursor_position = INT_MAX) -> ui::Component {
-        return ui::Input(&m_vimline_buf, "  yo bro",
+        return ui::Input(&m_vimline_buf, "",
                          ui::InputOption{
                              .transform = [](ui::InputState s) { return s.element; }, // no transform
                              .multiline = false,
@@ -321,17 +314,15 @@ struct DisplayManager::Impl {
                          });
     }
     auto _make_input(ui::InputOption option) -> ui::Component {
-        return ui::Input(&m_vimline_buf, "  yo bro", option);
+        return ui::Input(&m_vimline_buf, "", option);
     }
 
-    auto _set_vimline(ui::Component input, std::string_view input_type) -> void {
-        m_vimline->Add(ui::Renderer(input, [input, input_type]() {
+    auto _set_vimline(ui::Component input_mode, ui::Component input) -> void {
+        m_vimline->Add(ui::Renderer(input, [input, input_mode]() {
             return ui::hbox({
-                       input->Render() | ui::flex,
-                       ui::separator(),
-                       ui::text(input_type),
-                   }) |
-                   ui::xflex;
+                input_mode->Render(),
+                input->Render() | ui::flex,
+            });
         }));
 
         input->TakeFocus();
@@ -344,48 +335,76 @@ struct DisplayManager::Impl {
         m_vimline->DetachAllChildren();
         switch (m_mode) {
         case Mode::NORMAL: {
+            static const auto mode_normal = ui::Renderer([]() {
+                return ui::hbox({
+                    ui::text("NORMAL"),
+                    ui::separator(),
+                });
+            });
+
             m_entry_data[prev_selection].remain_focus = false;
+
             m_vimline->Add(ui::Renderer([this]() {
                 return ui::hbox({
-                           m_vimline_out | ui::flex,
-                           ui::filler(),
-                           ui::separator(),
-                           ui::text("NORMAL"),
-                       }) |
-                       ui::xflex;
+                    mode_normal->Render(),
+                    m_vimline_out | ui::flex,
+                });
             }));
             m_menu->TakeFocus();
+
             break;
         }
 
         case Mode::SEARCH: {
+            static const auto mode_search = ui::Renderer([]() {
+                return ui::hflow({
+                    ui::text("SEARCH"),
+                    ui::separator(),
+                    ui::text("/"),
+                });
+            });
+
             m_vimline_buf.clear();
 
             m_entry_data[m_selected].remain_focus = true;
             prev_selection = m_selected;
 
-            _set_vimline(m_input_search, "SEARCH");
+            _set_vimline(mode_search, m_input_search);
 
             break;
         }
 
         case Mode::CREATE: {
+            static const auto mode_create = ui::Renderer([]() {
+                return ui::hbox({
+                    ui::text("CREATE"),
+                    ui::separator(),
+                });
+            });
+
             m_vimline_buf.clear();
 
-            _set_vimline(m_input_create, "CREATE");
+            _set_vimline(mode_create, m_input_create);
 
             break;
         }
 
         case Mode::RENAME: {
+            static const auto mode_rename = ui::Renderer([]() {
+                return ui::hbox({
+                    ui::text("RENAME"),
+                    ui::separator(),
+                });
+            });
+
             m_vimline_buf.clear();
-            m_vimline_buf = m_model.nodes[m_selected].name.filename().string();
+            m_vimline_buf = m_model.nodes[m_selected].name.string();
             m_cursor_position = INT_MAX;
 
             m_entry_data[m_selected].remain_focus = true;
             prev_selection = m_selected;
 
-            _set_vimline(m_input_rename, "RENAME");
+            _set_vimline(mode_rename, m_input_rename);
 
             break;
         }
@@ -403,6 +422,7 @@ struct DisplayManager::Impl {
                        ui::text("d     delete the current selected node"),
                        ui::text("o|O   create a new node"),
                        ui::text("r|R   rename the current selected node"),
+                       ui::text("<C-l> reload configuration"),
                        ui::text("Enter open the current selected node"),
                    }) |
                    ui::border;
@@ -467,12 +487,7 @@ struct DisplayManager::Impl {
 
         _set_mode(Mode::NORMAL);
 
-        auto menu_layout = ui::Renderer(m_menu, [this]() {
-            return ui::vbox({
-                window(ui::text(m_model.cwd.string()) | ui::bold, m_menu->Render()),
-            });
-        });
-        auto menu = ui::CatchEvent(menu_layout, [this](ui::Event ev) -> bool {
+        auto menu = ui::CatchEvent(m_menu, [this](ui::Event ev) -> bool {
             struct input_state_t {
                 size_t find_i{ 0 };
                 uint8_t gg_count{ 0 };
@@ -561,7 +576,7 @@ struct DisplayManager::Impl {
                     _help_modal();
 
                     return true;
-                } else if (ev == ui::Event::CtrlR) {
+                } else if (ev == ui::Event::CtrlL) {
                     m_req_queue->emplace_back(Request::ReloadConfig, nullptr);
 
                     return true;
@@ -575,12 +590,7 @@ struct DisplayManager::Impl {
             }
         });
 
-        auto vimline_layout = ui::Renderer(m_vimline, [this]() {
-            return ui::vbox({
-                m_vimline->Render() | ui::border,
-            });
-        });
-        auto vimline = ui::CatchEvent(vimline_layout, [this](ui::Event ev) -> bool {
+        auto vimline = ui::CatchEvent(m_vimline, [this](ui::Event ev) -> bool {
             if (ev == ui::Event::Escape) {
                 m_vimline_buf.clear();
                 m_vimline_out = ui::text("");
@@ -596,14 +606,27 @@ struct DisplayManager::Impl {
             return false;
         });
 
-        auto root = ui::Container::Vertical({ menu, vimline }) | ui::CatchEvent([this](ui::Event ev) -> bool {
-                        if (ev == ui::Event::CtrlC) {
-                            m_req_queue->emplace_back(Request::Quit, nullptr);
-                            m_app.Exit();
-                            return true;
-                        }
-                        return false;
-                    });
+        // ui::text(m_model.cwd.string()) | ui::bold
+        auto root_layout = ui::Renderer(ui::Container::Vertical({ menu, vimline }), [this, menu, vimline]() {
+            const auto heading = ui::text(m_model.cwd.string()) | ui::bold;
+            const auto menu_and_vimline = ui::vbox({
+                menu->Render(),
+                ui::separator(),
+                vimline->Render(),
+            });
+
+            // NOTE: wrapping around a vbox for "shrink-to-fit" effect
+            // remove it to understand
+            return ui::vbox({ ui::window(heading, menu_and_vimline) });
+        });
+        auto root = ui::CatchEvent(root_layout, [this](ui::Event ev) -> bool {
+            if (ev == ui::Event::CtrlC) {
+                m_req_queue->emplace_back(Request::Quit, nullptr);
+                m_app.Exit();
+                return true;
+            }
+            return false;
+        });
 
         return root | ui::Modal(m_modal_comp, &m_modal_show);
     }

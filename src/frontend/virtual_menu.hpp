@@ -5,6 +5,7 @@
 
 namespace ftxui {
 
+[[gnu::nonnull]]
 auto VirtualMenu(size_t *selected, size_t visible) -> Component;
 
 } // namespace ftxui

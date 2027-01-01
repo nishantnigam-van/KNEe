@@ -5,7 +5,9 @@
 
 #include "ftxui/screen/color.hpp"
 #include "toml++/toml.hpp"
-#include <expected>
+#include <memory>
+
+#include "core/response.hpp"
 
 struct NodeTheme {
     ftxui::Color directory{ ftxui::Color::Red };
@@ -25,11 +27,25 @@ struct IconTheme {
 struct Theme {
     NodeTheme node;
     IconTheme icons;
-
-    static auto Default() -> Theme;
 };
 
-// not a constructor for Theme to remain aggregate-initializable
-auto get_theme(const toml::table &cfg) -> std::expected<Theme, std::string>;
+class ThemeManager {
+  public:
+    // using pImpl for compilation sake not necessarily for hiding implementation
+    ThemeManager(std::shared_ptr<ResponseQueue> resp_queue);
+    ~ThemeManager();
+
+    ThemeManager(const ThemeManager &) = delete;
+    ThemeManager operator=(const ThemeManager &) = delete;
+
+    ThemeManager(ThemeManager &&) = delete;
+    ThemeManager operator=(ThemeManager &&) = delete;
+
+    auto get(const toml::table &cfg) -> Theme;
+
+  private:
+    struct Impl;
+    const std::unique_ptr<Impl> pImpl;
+};
 
 #endif
